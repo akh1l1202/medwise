@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../medicine_catalog/data/models/medicine_record.dart';
 import '../../../medicine_catalog/data/repositories/medicine_catalog_repository.dart';
 import '../../data/models/cabinet_item.dart';
@@ -22,10 +23,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   final _activeSaltController = TextEditingController();
   final _strengthController = TextEditingController();
   final _quantityController = TextEditingController(text: '10');
-  final _expiryController = TextEditingController(text: '12/2026');
+  final _expiryController = TextEditingController();
 
   String _selectedForm = 'Tablet';
   String _selectedLocation = 'Living Room Drawer';
+  int _selectedPackQuantity = 10;
   List<MedicineRecord> _autocompleteSuggestions = [];
   bool _isSearching = false;
 
@@ -87,6 +89,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       _strengthController.text = record.strength;
       _selectedForm = _forms.contains(record.dosageForm) ? record.dosageForm : 'Tablet';
       _quantityController.text = record.packQuantity.toString();
+      _selectedPackQuantity = record.packQuantity;
       _autocompleteSuggestions = [];
       _searchController.clear();
     });
@@ -105,7 +108,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       strength: _strengthController.text.trim(),
       form: _selectedForm,
       quantityRemaining: double.tryParse(_quantityController.text) ?? 10.0,
-      printedExpiry: _expiryController.text.trim(),
+      packQuantity: _selectedPackQuantity,
+      printedExpiry: Formatters.normalizeOptionalExpiry(_expiryController.text),
       storageLocation: _selectedLocation,
       profileId: activeProfileId,
       createdAt: DateTime.now(),
@@ -255,6 +259,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                     child: TextFormField(
                       controller: _quantityController,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Quantity Remaining *',
                         hintText: 'e.g. 10',
@@ -267,14 +272,31 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                     child: TextFormField(
                       controller: _expiryController,
                       decoration: const InputDecoration(
-                        labelText: 'Printed Expiry *',
-                        hintText: 'MM/YYYY',
+                        labelText: 'Expiry (Optional)',
+                        hintText: 'MM/YYYY or unmarked',
                       ),
-                      validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
                     ),
                   ),
                 ],
               ),
+              if ((double.tryParse(_quantityController.text) ?? 0) > 0) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    Formatters.formatStripBreakdown(
+                      totalQuantity: double.tryParse(_quantityController.text) ?? 0,
+                      packQuantity: _selectedPackQuantity,
+                      dosageForm: _selectedForm,
+                    ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               // Storage Location Selector
               const Text(

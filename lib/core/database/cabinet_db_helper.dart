@@ -28,7 +28,7 @@ class CabinetDbHelper {
 
     return await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
@@ -42,6 +42,15 @@ class CabinetDbHelper {
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('DROP TABLE IF EXISTS app_settings;');
+    }
+    if (oldVersion < 3) {
+      final cols = await db.rawQuery('PRAGMA table_info(cabinet_items);');
+      final hasPackQty = cols.any((c) => c['name'] == 'pack_quantity');
+      if (!hasPackQty) {
+        await db.execute(
+          'ALTER TABLE cabinet_items ADD COLUMN pack_quantity INTEGER DEFAULT 10;',
+        );
+      }
     }
   }
 
@@ -64,6 +73,7 @@ class CabinetDbHelper {
         strength TEXT NOT NULL,
         form TEXT NOT NULL,
         quantity_remaining REAL NOT NULL,
+        pack_quantity INTEGER DEFAULT 10,
         printed_expiry TEXT NOT NULL,
         opened_on_date TEXT,
         is_opened INTEGER DEFAULT 0,

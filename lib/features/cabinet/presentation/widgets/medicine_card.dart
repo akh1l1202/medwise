@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../data/models/cabinet_item.dart';
 import '../../domain/services/expiry_calculator_service.dart';
 
@@ -145,6 +146,21 @@ class MedicineCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            const SizedBox(height: 2),
+                            Text(
+                              Formatters.formatStripBreakdown(
+                                totalQuantity: item.quantityRemaining,
+                                packQuantity: item.packQuantity,
+                                dosageForm: item.form,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.primaryDark,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ],
                         ),
                       ),
@@ -279,7 +295,7 @@ class MedicineCard extends StatelessWidget {
           border = AppColors.border;
           text = AppColors.textSecondary;
           icon = Icons.calendar_today_outlined;
-          label = 'Exp: ${item.printedExpiry}';
+          label = 'Exp: ${Formatters.displayExpiryLabel(item.printedExpiry)}';
         }
         break;
     }

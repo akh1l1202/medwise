@@ -8,7 +8,8 @@ class CabinetItem {
   final String strength;
   final String form; // 'Tablet', 'Capsule', 'Syrup', 'Ophthalmic Drop', etc.
   final double quantityRemaining;
-  final String printedExpiry; // 'MM/YYYY'
+  final int packQuantity;
+  final String printedExpiry; // 'MM/YYYY' or 'Unspecified'
   final DateTime? openedOnDate;
   final bool isOpened;
   final String storageLocation;
@@ -23,6 +24,7 @@ class CabinetItem {
     required this.strength,
     required this.form,
     required this.quantityRemaining,
+    this.packQuantity = 10,
     required this.printedExpiry,
     this.openedOnDate,
     this.isOpened = false,
@@ -91,6 +93,7 @@ class CabinetItem {
       strength: map['strength'] as String? ?? '',
       form: map['form'] as String? ?? 'Tablet',
       quantityRemaining: (map['quantity_remaining'] as num).toDouble(),
+      packQuantity: (map['pack_quantity'] as num?)?.toInt() ?? 10,
       printedExpiry: map['printed_expiry'] as String,
       openedOnDate: map['opened_on_date'] != null
           ? DateTime.tryParse(map['opened_on_date'] as String)
@@ -111,6 +114,7 @@ class CabinetItem {
       'strength': strength,
       'form': form,
       'quantity_remaining': quantityRemaining,
+      'pack_quantity': packQuantity,
       'printed_expiry': printedExpiry,
       'opened_on_date': openedOnDate?.toIso8601String(),
       'is_opened': isOpened ? 1 : 0,
@@ -128,6 +132,7 @@ class CabinetItem {
     String? strength,
     String? form,
     double? quantityRemaining,
+    int? packQuantity,
     String? printedExpiry,
     DateTime? openedOnDate,
     bool? isOpened,
@@ -143,6 +148,7 @@ class CabinetItem {
       strength: strength ?? this.strength,
       form: form ?? this.form,
       quantityRemaining: quantityRemaining ?? this.quantityRemaining,
+      packQuantity: packQuantity ?? this.packQuantity,
       printedExpiry: printedExpiry ?? this.printedExpiry,
       openedOnDate: openedOnDate ?? this.openedOnDate,
       isOpened: isOpened ?? this.isOpened,

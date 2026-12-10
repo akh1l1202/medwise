@@ -1,9 +1,12 @@
+import '../../../../core/utils/formatters.dart';
+
 class ChemistCartItem {
   final String id;
   final String brandName;
   final String activeSalt;
   final String prescribedStrength;
   final int quantityPrescribed;
+  final int packQuantity;
   final String dosageForm;
   final double estimatedPricePerUnit;
   final String? dosageInstruction;
@@ -14,10 +17,17 @@ class ChemistCartItem {
     required this.activeSalt,
     required this.prescribedStrength,
     required this.quantityPrescribed,
+    this.packQuantity = 10,
     this.dosageForm = 'Tablet',
     this.estimatedPricePerUnit = 3.50, // Average Indian OTC/Rx tablet price in ₹
     this.dosageInstruction,
   });
+
+  String get formattedQuantityWithStrips => Formatters.formatStripBreakdown(
+        totalQuantity: quantityPrescribed.toDouble(),
+        packQuantity: packQuantity,
+        dosageForm: dosageForm,
+      );
 
   bool get isLiquidOrUnitItem {
     final lower = dosageForm.toLowerCase();
@@ -55,6 +65,7 @@ class ChemistCartItem {
     String? activeSalt,
     String? prescribedStrength,
     int? quantityPrescribed,
+    int? packQuantity,
     String? dosageForm,
     double? estimatedPricePerUnit,
     String? dosageInstruction,
@@ -65,6 +76,7 @@ class ChemistCartItem {
       activeSalt: activeSalt ?? this.activeSalt,
       prescribedStrength: prescribedStrength ?? this.prescribedStrength,
       quantityPrescribed: quantityPrescribed ?? this.quantityPrescribed,
+      packQuantity: packQuantity ?? this.packQuantity,
       dosageForm: dosageForm ?? this.dosageForm,
       estimatedPricePerUnit: estimatedPricePerUnit ?? this.estimatedPricePerUnit,
       dosageInstruction: dosageInstruction ?? this.dosageInstruction,

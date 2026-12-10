@@ -118,6 +118,7 @@ class GeminiVisionScannerService {
               description:
                   'For prescriptions: TOTAL number of tablets/capsules to buy/take across the whole course '
                   '(e.g. "1-0-1 x 5 days" = 2/day * 5 = 10; "1-1-1 x 3 days" = 9; "OD x 7 days" = 7). '
+                  'For SOS / PRN / as-needed oral tablets/capsules without a fixed duration, use 1 full strip count (e.g. 10 or 15, NEVER 1 single tablet). '
                   'For syrups/drops/ointments/inhalers, use 1 unless multiple packs are explicitly prescribed. '
                   'For medicine packaging: use the strip/pack unit count (e.g. 10 or 15).',
             ),
@@ -168,7 +169,7 @@ Rules:
    - "activeSalt": Identify the active pharmaceutical salt(s). If printed, transcribe accurately; if it is a well-known Indian brand (like Dolo -> Paracetamol, Augmentin -> Amoxycillin + Clavulanic Acid, Pan-D -> Pantoprazole + Domperidone), provide the accurate salt.
    - "potency": Extract exact strength/potency (e.g., "650mg", "500mg + 125mg", "40mg", "100ml").
    - "medicineType": Pick one of Tablet, Capsule, Syrup, Injection, Drops, Ointment, Inhaler.
-   - "totalUnitsPrescribed": Compute the TOTAL tablets/capsules to take across the full course (e.g., 1-0-1 for 5 days = 10; 1-1-1 for 7 days = 21; OD for 10 days = 10). If syrup/drops/ointment/inhaler, default to 1. On packaging without a prescription, use the strip/pack unit count (default 10 if unseen).
+   - "totalUnitsPrescribed": Compute the TOTAL tablets/capsules to take across the full course (e.g., 1-0-1 for 5 days = 10; 1-1-1 for 7 days = 21; OD for 10 days = 10). For SOS/PRN/as-needed tablets or capsules, use 1 full strip (10 or 15 tabs, never 1 single tablet). If syrup/drops/ointment/inhaler, default to 1. On packaging without a prescription, use the strip/pack unit count (default 10 if unseen).
    - "packQuantity": On packaging, extract units per strip/pack if printed (e.g., 10, 15, 20, 30).
    - "expiryDate": Normalize to MM/YYYY (e.g., "MAY 2027" -> "05/2027", "EXP 08/26" -> "08/2026"). Do NOT confuse MFG date with EXP date. Return null if not clearly visible.
    - "batchNumber": Extract B.No./Batch/Lot number if visible, else null.
@@ -444,6 +445,7 @@ Rules:
         packQty: packQty,
         dbPackQty: finalRecord.packQuantity,
         frequency: frequency,
+        rawInstruction: rawInstruction,
         days: days,
         dosageForm: finalRecord.dosageForm,
       );
@@ -582,19 +584,26 @@ Rules:
     required int? packQty,
     required int dbPackQty,
     required String? frequency,
+    String? rawInstruction,
     required int? days,
     required String dosageForm,
   }) {
     final isLiquidOrTopical = const {'syrup', 'drops', 'ointment', 'inhaler'}
         .contains(dosageForm.toLowerCase());
+    final stripSize = (packQty != null && packQty > 0) ? packQty : dbPackQty;
 
     if (mode == VisionScanMode.packaging) {
-      return packQty ?? totalUnitsPrescribed ?? dbPackQty;
+      return stripSize;
     }
 
-    // Prescription mode: compute total units if frequency + days are known and Gemini returned single dose (1)
     if (isLiquidOrTopical) {
       return (totalUnitsPrescribed != null && totalUnitsPrescribed > 0) ? totalUnitsPrescribed : 1;
+    }
+
+    // SOS / PRN oral medicines: default to 1 full strip instead of 1 single tablet
+    if (_isSosPrescription(frequency, rawInstruction) &&
+        (days == null || totalUnitsPrescribed == null || totalUnitsPrescribed <= 1)) {
+      return stripSize;
     }
 
     final freqDaily = _dailyDoseCountFromFrequency(frequency);
@@ -607,7 +616,13 @@ Rules:
 
     return (totalUnitsPrescribed != null && totalUnitsPrescribed > 0)
         ? totalUnitsPrescribed
-        : (packQty ?? dbPackQty);
+        : stripSize;
+  }
+
+  bool _isSosPrescription(String? frequency, String? rawInstruction) {
+    final combined = '${frequency ?? ''} ${rawInstruction ?? ''}'.toLowerCase();
+    return RegExp(r'\b(sos|prn|as\s*needed|when\s*needed|when\s*required|if\s*needed)\b')
+        .hasMatch(combined);
   }
 
   int? _dailyDoseCountFromFrequency(String? frequency) {

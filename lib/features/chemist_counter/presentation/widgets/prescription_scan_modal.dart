@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/confidence_badge_utils.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../medicine_catalog/data/models/medicine_record.dart';
 import '../../../medicine_catalog/data/repositories/medicine_catalog_repository.dart';
 import '../../../ocr_ingestion/data/models/ocr_scan_result.dart';
@@ -66,6 +67,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
           matchedRecord: med,
           confidenceScore: 1.0,
           quantity: med.packQuantity,
+          packQuantity: med.packQuantity,
           dosageInstruction: 'As directed by physician',
           isCatalogVerified: true,
           isSelected: true,
@@ -349,6 +351,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
           activeSalt: item.matchedRecord.activeSalt,
           prescribedStrength: item.matchedRecord.strength,
           quantityPrescribed: item.quantity,
+          packQuantity: item.packQuantity ?? item.matchedRecord.packQuantity,
           dosageForm: item.matchedRecord.dosageForm,
           dosageInstruction: item.dosageInstruction,
         ),
@@ -930,6 +933,19 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
                                             onPressed: () => setState(() => candidate.quantity += 1),
                                           ),
                                         ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        Formatters.formatStripBreakdown(
+                                          totalQuantity: candidate.quantity.toDouble(),
+                                          packQuantity: candidate.packQuantity ?? med.packQuantity,
+                                          dosageForm: med.dosageForm,
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.primaryDark,
+                                        ),
                                       ),
                                     ],
                                   ),

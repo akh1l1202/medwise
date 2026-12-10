@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/confidence_badge_utils.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../cabinet/data/models/cabinet_item.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
 import '../../../chemist_counter/presentation/widgets/prescription_scan_modal.dart';
@@ -49,6 +50,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
 
   String _selectedForm = 'Tablet';
   String _selectedLocation = 'Living Room Drawer';
+  int _selectedPackQuantity = 10;
   MatchCandidate? _selectedCandidate;
 
   @override
@@ -143,6 +145,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
             ? item.matchedRecord.dosageForm
             : 'Tablet';
         _quantityController.text = item.quantity.toString();
+        _selectedPackQuantity = result.detectedPackQuantity ?? item.matchedRecord.packQuantity;
       });
     }
 
@@ -164,6 +167,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     final qty = packQtyOverride ?? med.packQuantity;
     setState(() {
       _selectedCandidate = candidate;
+      _selectedPackQuantity = med.packQuantity;
       _brandController.text = med.brandName;
       _saltController.text = med.activeSalt;
       _strengthController.text = med.strength;
@@ -190,9 +194,8 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
       strength: _strengthController.text.trim(),
       form: _selectedForm,
       quantityRemaining: double.tryParse(_quantityController.text) ?? 10.0,
-      printedExpiry: _expiryController.text.trim().isEmpty
-          ? 'Unspecified'
-          : _expiryController.text.trim(),
+      packQuantity: _selectedPackQuantity,
+      printedExpiry: Formatters.normalizeOptionalExpiry(_expiryController.text),
       storageLocation: _selectedLocation,
       profileId: 'profile-primary-self',
       createdAt: DateTime.now(),
@@ -632,8 +635,8 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                       )
                     else
                       const Text(
-                        '⚠️ Expiry not visible in crop (enter below)',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.danger),
+                        'Expiry not visible in crop (optional — leave blank for unmarked)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.warning),
                       ),
                     if (result.detectedBatchNumber != null) ...[
                       const SizedBox(height: 4),
@@ -765,7 +768,10 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: TextField(
                   controller: _expiryController,
-                  decoration: const InputDecoration(labelText: 'Expiry (MM/YYYY)'),
+                  decoration: const InputDecoration(
+                    labelText: 'Expiry (Optional)',
+                    hintText: 'MM/YYYY or unmarked',
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -784,6 +790,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                 child: TextField(
                   controller: _quantityController,
                   keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'Quantity in Pack'),
                 ),
               ),
@@ -811,6 +818,21 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               ),
             ],
           ),
+          if ((double.tryParse(_quantityController.text) ?? 0) > 0) ...[
+            const SizedBox(height: 6),
+            Text(
+              Formatters.formatStripBreakdown(
+                totalQuantity: double.tryParse(_quantityController.text) ?? 0,
+                packQuantity: _selectedPackQuantity,
+                dosageForm: _selectedForm,
+              ),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryDark,
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
@@ -830,6 +852,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                 setState(() {
                   _imagePath = null;
                   _rawCapturedImagePath = null;
+                  _selectedPackQuantity = 10;
                 });
                 ref.read(ocrReviewStateProvider.notifier).reset();
               },

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../data/models/cabinet_item.dart';
 
 class MedicineDetailSheet extends StatefulWidget {
@@ -115,22 +116,28 @@ class _MedicineDetailSheetState extends State<MedicineDetailSheet> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Remaining Quantity',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                    Text(
-                      '${_quantity.toStringAsFixed(_quantity.truncateToDouble() == _quantity ? 0 : 1)} ${widget.item.form.toLowerCase()}s',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Remaining Quantity',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       ),
-                    ),
-                  ],
+                      Text(
+                        Formatters.formatStripBreakdown(
+                          totalQuantity: _quantity,
+                          packQuantity: widget.item.packQuantity,
+                          dosageForm: widget.item.form,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Row(
                   children: [
@@ -163,7 +170,7 @@ class _MedicineDetailSheetState extends State<MedicineDetailSheet> {
               Expanded(
                 child: _buildInfoCard(
                   title: 'Printed Expiry',
-                  content: widget.item.printedExpiry,
+                  content: Formatters.displayExpiryLabel(widget.item.printedExpiry),
                   icon: Icons.calendar_month_outlined,
                   isWarning: widget.item.isPrintedExpired,
                 ),

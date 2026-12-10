@@ -25,7 +25,7 @@
 | **13** | Remove all user-facing Gemini/AI branding, trust badge, and API key override dialog/UI | 🟢 **Completed** | UI Copy & De-branding |
 | **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟢 **Completed** | Search / SQLite FTS5 Ranking |
 | **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟢 **Completed** | Responsive UI / Overflow Fixes |
-| **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟡 **Pending** | Prescription Sync / Domain Logic |
+| **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟢 **Completed** | Prescription Sync / Domain Logic |
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟡 **Pending** | Cabinet UX / Duplicate Prevention |
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟡 **Pending** | Clinical Safety / Adherence |
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟡 **Pending** | Notifications / Alarms & UX |
@@ -357,11 +357,19 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 33 tests passed**).
 
 ### Issue 16: Optional Expiry Prompt on Prescription Import, `N tabs × M strips` Display, & SOS 1-Strip Default
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - Stop hardcoding fake expiry (`'12/2027'`) in [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) when importing/buying scanned prescription medicines; prompt the user to optionally enter an expiry date (`MM/YYYY`) or leave it unmarked (`'Unspecified'`).
-  - Display tablet counts clearly with strip breakdown (e.g., `15 tabs (in 1 strip) × 2 strips = 30 tabs`) using catalog `packQuantity`.
-  - Default `SOS` / `PRN` prescribed medicines to **1 full strip** (`packQuantity`, e.g., 10 or 15 tablets) instead of 1 single tablet.
+* **Status:** 🟢 **Completed**
+* **Root Cause:**
+  1. `_syncPurchasedToCabinet` in [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) silently saved prescribed purchases with a hardcoded `'12/2027'` expiry instead of letting the user optionally enter `MM/YYYY` or keep expiry unmarked (`'Unspecified'`). Similarly, [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) pre-filled `'12/2026'` as a required field.
+  2. Neither cabinet inventory (`cabinet_items`), cart items (`ChemistCartItem`), nor UI badges persisted or formatted `packQuantity` as strip breakdowns (`15 tabs (in 1 strip) × 2 strips`).
+  3. In [`gemini_vision_scanner_service.dart`](../lib/features/ocr_ingestion/domain/services/gemini_vision_scanner_service.dart), prescriptions with `SOS` / `PRN` or vague duration defaulted to `1` single tablet instead of `1` full strip (`packQuantity`), and manual prescription adds defaulted quantities without consistent strip awareness.
+* **Changes Made:**
+  1. Added `Formatters.normalizeOptionalExpiry`, `Formatters.displayExpiryLabel`, and `Formatters.formatStripBreakdown` in [`formatters.dart`](../lib/core/utils/formatters.dart).
+  2. Upgraded `medwise_user.db` to v3 in [`cabinet_db_helper.dart`](../lib/core/database/cabinet_db_helper.dart) (adding `pack_quantity INTEGER DEFAULT 10` with safe `ALTER TABLE` migration) and added `packQuantity` to [`CabinetItem`](../lib/features/cabinet/data/models/cabinet_item.dart) and [`ChemistCartItem`](../lib/features/chemist_counter/data/models/chemist_cart_item.dart).
+  3. Updated [`gemini_vision_scanner_service.dart`](../lib/features/ocr_ingestion/domain/services/gemini_vision_scanner_service.dart) schema, prompt, and `_resolveQuantity` so `SOS` / `PRN` / `"as needed"` oral medicines default to **1 full strip** (`packQuantity`).
+  4. Updated [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) and [`prescription_scan_modal.dart`](../lib/features/chemist_counter/presentation/widgets/prescription_scan_modal.dart) to display `N tabs (in 1 strip) × M strips`, propagate `packQuantity`, and prompt optionally via `_OptionalExpiryDialog` (`Skip (Unmarked)` saves `'Unspecified'`) before adding purchased meds to Cabinet.
+  5. Updated [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart), [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart), [`medicine_card.dart`](../lib/features/cabinet/presentation/widgets/medicine_card.dart), [`medicine_detail_sheet.dart`](../lib/features/cabinet/presentation/widgets/medicine_detail_sheet.dart), and [`expiry_calculator_service.dart`](../lib/features/cabinet/domain/services/expiry_calculator_service.dart) to remove pre-filled fake expiries, show `Unmarked` for `'Unspecified'`, and render strip breakdowns everywhere cleanly without overflow.
+  6. Added unit and widget tests in [`test/issue16_prescription_strip_expiry_test.dart`](../test/issue16_prescription_strip_expiry_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 40 tests passed**).
 
 ### Issue 17: Existing Cabinet Medicine Detection & Top-Up Quantity Flow When Adding
 * **Status:** 🟡 **Pending**

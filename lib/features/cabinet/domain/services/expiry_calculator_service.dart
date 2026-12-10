@@ -47,6 +47,12 @@ class ExpiryCalculatorService {
       case ExpiryStatus.expiringSoon:
         return 'Expiring Soon (${item.printedExpiry})';
       case ExpiryStatus.active:
+        final normalized = item.printedExpiry.trim();
+        if (normalized.isEmpty ||
+            normalized.toLowerCase() == 'unspecified' ||
+            normalized.toLowerCase() == 'unmarked') {
+          return 'Exp: Unmarked';
+        }
         return 'Exp: ${item.printedExpiry}';
     }
   }

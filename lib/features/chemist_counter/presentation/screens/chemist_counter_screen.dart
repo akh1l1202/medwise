@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../cabinet/data/models/cabinet_item.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
 import '../../../medicine_catalog/data/models/medicine_record.dart';
@@ -66,8 +67,8 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
         lowerForm.contains('spray') ||
         lowerForm.contains('inhaler');
 
-    // Default to 1 bottle/tube for syrups & liquids, 10 for tablets/capsules
-    final initialQuantity = isUnitForm ? 1 : 10;
+    // Default to 1 bottle/tube for syrups & liquids, or 1 strip for tablets/capsules
+    final initialQuantity = isUnitForm ? 1 : (record.packQuantity > 0 ? record.packQuantity : 10);
 
     final cartItem = ChemistCartItem(
       id: uuid.v4(),
@@ -75,6 +76,7 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
       activeSalt: record.activeSalt,
       prescribedStrength: record.strength,
       quantityPrescribed: initialQuantity,
+      packQuantity: record.packQuantity,
       dosageForm: record.dosageForm,
     );
 
@@ -87,22 +89,45 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
   }
 
   Future<void> _syncPurchasedToCabinet(List<SmartBuyResult> evaluations) async {
+    final itemsToBuy = evaluations.where((e) => e.recommendedBuyQuantity > 0).toList();
+    if (itemsToBuy.isEmpty) {
+      ref.read(chemistCartProvider.notifier).clearCart();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No additional medicines needed to buy—home stock covers everything!'),
+            backgroundColor: AppColors.safe,
+          ),
+        );
+      }
+      return;
+    }
+
+    final Map<String, String>? enteredExpiries = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _OptionalExpiryDialog(itemsToBuy: itemsToBuy),
+    );
+
+    if (enteredExpiries == null) return;
+
     final cabinetNotifier = ref.read(cabinetNotifierProvider.notifier);
     const uuid = Uuid();
 
-    for (final eval in evaluations) {
+    for (final eval in itemsToBuy) {
       final buyAmount = eval.recommendedBuyQuantity.toDouble();
-      if (buyAmount <= 0) continue;
+      final enteredExpiryRaw = enteredExpiries[eval.cartItem.id] ?? '';
+      final normalizedExpiry = Formatters.normalizeOptionalExpiry(enteredExpiryRaw);
 
       if (eval.hasCabinetEquivalence && eval.matchingCabinetItem != null && !eval.strengthMismatch) {
         // Increment existing matching item
         final existing = eval.matchingCabinetItem!;
         final updated = existing.copyWith(
           quantityRemaining: existing.quantityRemaining + buyAmount,
+          printedExpiry: enteredExpiryRaw.trim().isNotEmpty ? normalizedExpiry : existing.printedExpiry,
         );
         await cabinetNotifier.updateItem(updated);
       } else {
-        // Add as a new cabinet item
+        // Add as a new cabinet item (unmarked expiry unless user explicitly provided one)
         final newItem = CabinetItem(
           id: uuid.v4(),
           brandName: eval.cartItem.brandName,
@@ -110,7 +135,8 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
           strength: eval.cartItem.prescribedStrength,
           form: eval.cartItem.dosageForm,
           quantityRemaining: buyAmount,
-          printedExpiry: '12/2027',
+          packQuantity: eval.cartItem.packQuantity,
+          printedExpiry: normalizedExpiry,
           storageLocation: 'Living Room Drawer',
           profileId: 'profile-primary-self',
           createdAt: DateTime.now(),
@@ -453,12 +479,14 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
-                                      const Text(
-                                        'Prescribed needed:',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.textSecondary,
+                                      const Expanded(
+                                        child: Text(
+                                          'Prescribed needed:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textSecondary,
+                                          ),
                                         ),
                                       ),
                                       Container(
@@ -509,6 +537,15 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
                                         ),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    eval.cartItem.formattedQuantityWithStrips,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primaryDark,
+                                    ),
                                   ),
                                   const SizedBox(height: 10),
 
@@ -637,6 +674,128 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _OptionalExpiryDialog extends StatefulWidget {
+  final List<SmartBuyResult> itemsToBuy;
+
+  const _OptionalExpiryDialog({required this.itemsToBuy});
+
+  @override
+  State<_OptionalExpiryDialog> createState() => _OptionalExpiryDialogState();
+}
+
+class _OptionalExpiryDialogState extends State<_OptionalExpiryDialog> {
+  late final Map<String, TextEditingController> _controllers;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = {
+      for (final eval in widget.itemsToBuy) eval.cartItem.id: TextEditingController(),
+    };
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Text(
+        'Optional Expiry Dates',
+        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Enter expiry (MM/YYYY) if printed on the pack, or skip to leave unmarked.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              ...widget.itemsToBuy.map((eval) {
+                final buySummary = Formatters.formatStripBreakdown(
+                  totalQuantity: eval.recommendedBuyQuantity.toDouble(),
+                  packQuantity: eval.cartItem.packQuantity,
+                  dosageForm: eval.cartItem.dosageForm,
+                );
+                final isUpdatingExisting =
+                    eval.hasCabinetEquivalence && eval.matchingCabinetItem != null && !eval.strengthMismatch;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceVariant,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          eval.cartItem.brandName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          buySummary,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryDark,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _controllers[eval.cartItem.id],
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: isUpdatingExisting
+                                ? 'New Expiry (Optional, keeps existing if blank)'
+                                : 'Expiry MM/YYYY (Optional)',
+                            hintText: 'Leave blank to keep unmarked',
+                            filled: true,
+                            fillColor: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, <String, String>{}),
+          child: const Text('Skip (Unmarked)'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Navigator.pop(context, {
+              for (final entry in _controllers.entries) entry.key: entry.value.text,
+            });
+          },
+          child: const Text('Add to Cabinet'),
+        ),
+      ],
     );
   }
 }
