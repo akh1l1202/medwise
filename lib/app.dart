@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'features/cabinet/presentation/controllers/cabinet_controller.dart';
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
@@ -7,12 +9,15 @@ import 'features/chemist_counter/presentation/screens/chemist_counter_screen.dar
 import 'features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart';
 import 'features/notifications/presentation/screens/adherence_screen.dart';
 
+final appMessages = GlobalKey<ScaffoldMessengerState>();
+
 class MedWiseApp extends StatelessWidget {
   const MedWiseApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      scaffoldMessengerKey: appMessages,
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -21,14 +26,31 @@ class MedWiseApp extends StatelessWidget {
   }
 }
 
-class MedWiseNavigationShell extends StatefulWidget {
+class MedWiseNavigationShell extends ConsumerStatefulWidget {
   const MedWiseNavigationShell({super.key});
 
   @override
-  State<MedWiseNavigationShell> createState() => _MedWiseNavigationShellState();
+  ConsumerState<MedWiseNavigationShell> createState() => _MedWiseNavigationShellState();
 }
 
-class _MedWiseNavigationShellState extends State<MedWiseNavigationShell> {
+class _MedWiseNavigationShellState extends ConsumerState<MedWiseNavigationShell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if(state == AppLifecycleState.resumed) ref.invalidate(cabinetDateProvider);
+  }
+
   int _currentIndex = 0;
 
   final List<Widget> _screens = const [

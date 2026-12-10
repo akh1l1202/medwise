@@ -14,6 +14,9 @@ import 'package:medwise/features/notifications/services/notification_alarm_servi
 import 'package:timezone/timezone.dart' as tz;
 
 class _FakeScheduleRepository extends CabinetRepository {
+  List<CabinetItem> items=[];
+  @override
+  Future<List<CabinetItem>> getCabinetItems({String? profileId}) async => items;
   final List<IntakeSchedule> savedSchedules = [];
 
   _FakeScheduleRepository() : super(CabinetDbHelper.instance);
@@ -169,9 +172,10 @@ void main() {
       );
 
       // Pool cleared + 2 primary alarms + 4 grouped follow-ups (+1h,+2h,+3h,11pm for Vitamin D3 only)
-      expect(cancelledIds.length, equals(DoseNotificationPlanner.followUpPoolMaxCount));
+      expect(cancelledIds,isEmpty);
       expect(res.primaryAlarmsScheduled, equals(2));
-      expect(res.groupedFollowUpsScheduled, equals(4));
+      expect(res.groupedFollowUpsScheduled, equals(8));
+      expect(scheduledCalls.where((c)=>c.title==DoseNotificationPlanner.missedDoseTitle && c.matchDateTimeComponents!=null).every((c)=>c.scheduledDate.day==11 && c.body.contains("Crocin 650")),isTrue);
 
       final primaryTakenCall = scheduledCalls.firstWhere(
         (c) => c.payload == 's-taken' && c.matchDateTimeComponents == DateTimeComponents.time,
@@ -238,6 +242,7 @@ void main() {
         createdAt: DateTime.now(),
       );
 
+      fakeRepo.items=[dolo];
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

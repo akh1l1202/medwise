@@ -83,8 +83,8 @@ class SaltEquivalenceService {
           estimatedSavings: (line.quantityPrescribed - buyQty) * line.estimatedPricePerUnit,
           strengthMismatch: mismatch,
           strengthWarningMessage: mismatch
-              ? 'Same active salt found at home (${incompatible.strength} ${incompatible.form}), '
-                  'but it does not match ${line.prescribedStrength} ${line.dosageForm} or strength is unverified.'
+              ? 'Stock has a different strength or dosage form (${incompatible.strength} ${incompatible.form}), '
+                  'or its strength is unverified against ${line.prescribedStrength} ${line.dosageForm}. Verify the prescription.'
               : null,
           storageLocation: (first ?? incompatible)?.storageLocation,
         ),

@@ -1,5 +1,12 @@
-import 'dart:collection';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+// Native daily recurrence is required to preserve the first scheduled date on Android.
+// ignore: implementation_imports
+import 'package:flutter_local_notifications/src/platform_specifics/android/method_channel_mappers.dart';
+import 'dart:collection';
+import '../../cabinet/data/models/dose_log.dart';
+import '../../cabinet/data/repositories/cabinet_repository.dart';
+import '../../cabinet/domain/services/dose_depletion_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -123,7 +130,7 @@ class DoseNotificationPlanner {
     var poolOffset = 0;
 
     for (final entry in groupedByTime.entries) {
-      if (poolOffset >= followUpPoolMaxCount) break;
+      
       final triggerAt = entry.key;
       final groupSchedules = entry.value;
 
@@ -163,11 +170,15 @@ class NotificationAlarmService {
       FlutterLocalNotificationsPlugin();
   final CustomZonedScheduleCallback? customZonedSchedule;
   final CustomCancelCallback? customCancel;
+  final Future<List<PendingNotificationRequest>> Function()? readPending;
+  static String? _systemZone;
+  static bool _zonesLoaded = false;
   bool _initialized = false;
 
   NotificationAlarmService({
     this.customZonedSchedule,
     this.customCancel,
+    this.readPending,
   });
 
   static const String channelId = 'medwise_intake_channel';
@@ -181,7 +192,11 @@ class NotificationAlarmService {
       'Consolidated +1h, +2h, +3h, and 11:00 PM check-ins for unmarked doses.';
 
   static void ensureTimeZonesInitialized([Duration? offsetOverride]) {
-    tz.initializeTimeZones();
+    if(!_zonesLoaded){tz.initializeTimeZones();_zonesLoaded=true;}
+    if(offsetOverride==null && _systemZone!=null){
+      tz.setLocalLocation(tz.getLocation(_systemZone!));
+      return;
+    }
     configureLocalTimeZone(offsetOverride);
   }
 
@@ -204,9 +219,22 @@ class NotificationAlarmService {
     }
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize({void Function(NotificationResponse)? onAction}) async {
     ensureTimeZonesInitialized();
     if (_initialized) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final name = await const MethodChannel('com.medwise/timezone').invokeMethod<String>('zone');
+        if (name != null) {
+          tz.setLocalLocation(tz.getLocation(name));
+          _systemZone = name;
+        }
+      } on MissingPluginException {
+        // Older embedding uses offset lookup.
+      } catch (_) {
+        configureLocalTimeZone();
+      }
+    }
 
     const AndroidInitializationSettings androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -224,7 +252,7 @@ class NotificationAlarmService {
 
     await _notificationsPlugin.initialize(
       initSettings,
-      onDidReceiveNotificationResponse: _onNotificationAction,
+      onDidReceiveNotificationResponse: onAction,
     );
 
     final androidImplementation = _notificationsPlugin
@@ -261,8 +289,48 @@ class NotificationAlarmService {
     _initialized = true;
   }
 
-  void _onNotificationAction(NotificationResponse response) {
-    debugPrint('Notification clicked / action selected: ${response.actionId}');
+  Future<NotificationResponse?> launchAction() async {
+    final launch = await _notificationsPlugin.getNotificationAppLaunchDetails();
+    return launch?.didNotificationLaunchApp == true ? launch?.notificationResponse : null;
+  }
+
+  Future<String?> handleAction(NotificationResponse response, CabinetRepository repo) async {
+    if (!{'MARK_TAKEN','SNOOZE_15'}.contains(response.actionId)) return null;
+    final payload = response.payload?.split('|');
+    if (payload == null || payload.isEmpty) return null;
+    final now = DateTime.now();
+    if(payload.length>1 && payload.last != DoseLog.formatDateKey(now)) return 'This reminder was for a previous day.';
+    final schedule = await repo.getSchedule(payload.first);
+    if(schedule == null || !schedule.isActiveOn(now)) return 'This reminder has ended.';
+    final item = await repo.getCabinetItemById(schedule.cabinetItemId);
+    if(item == null) return 'This pack was removed.';
+    if(response.actionId=='MARK_TAKEN'){
+      final result=await DoseDepletionService(repo).markDoseTaken(schedule:schedule,item:item);
+      await syncRepository(repo);
+      return result.blockReason ?? 'Dose recorded.';
+    }
+    if(await repo.hasTakenScheduleOnDate(schedule.id,DoseLog.formatDateKey(now))) return 'Dose already recorded.';
+    final later=now.add(const Duration(minutes:15));
+    if(DoseLog.formatDateKey(later)!=DoseLog.formatDateKey(now)) return 'This reminder ends at midnight.';
+    await scheduleDoseAlarm(id:_snoozeId(schedule.id),medicineName:item.brandName,doseAmount:schedule.formattedDoseAmount,
+      mealRelation:schedule.mealRelation,hour:later.hour,minute:later.minute,onceAt:later,payload:'${schedule.id}|${DoseLog.formatDateKey(now)}');
+    return 'Reminder snoozed for 15 minutes.';
+  }
+
+  static int _snoozeId(String id) => 2000000 + DoseNotificationPlanner.primaryAlarmIdForSchedule(id);
+
+  Future<void> _syncQueue = Future.value();
+  Future<void> syncRepository(CabinetRepository repo) {
+    final next = _syncQueue.then((_) async {
+      final now = DateTime.now();
+      final schedules=await repo.getSchedules();
+      final logs=await repo.getDoseLogsForDate(DoseLog.formatDateKey(now));
+      final items=await repo.getCabinetItems();
+      await syncAllDoseSchedulesAndFollowUps(schedules:schedules,takenScheduleIdsToday:{for(final log in logs)log.scheduleId},
+        medicineNamesByCabinetId:{for(final item in items)item.id:item.brandName},nowOverride:now);
+    });
+    _syncQueue=next.catchError((Object _) {});
+    return next;
   }
 
   Future<void> _dispatchZonedSchedule({
@@ -284,6 +352,22 @@ class NotificationAlarmService {
         matchDateTimeComponents: matchDateTimeComponents,
         payload: payload,
       );
+      return;
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.android && matchDateTimeComponents == DateTimeComponents.time) {
+      // The plugin's match-by-time API recalculates the first fire from today,
+      // even if the specified start is tomorrow. Its Android daily recurrence
+      // schedules the supplied date first and then advances by calendar days.
+      const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+      final local = DateTime(scheduledDate.year,scheduledDate.month,scheduledDate.day,
+          scheduledDate.hour,scheduledDate.minute,scheduledDate.second);
+      await channel.invokeMethod<void>('zonedSchedule', {
+        'id':id,'title':title,'body':body,'payload':payload ?? '',
+        'timeZoneName':scheduledDate.location.name,'scheduledDateTime':local.toIso8601String(),
+        'scheduledNotificationRepeatFrequency':0, // Android Daily enum in 17.2.4
+        'platformSpecifics':{...notificationDetails.android!.toMap(),'scheduleMode':AndroidScheduleMode.exactAllowWhileIdle.name},
+      });
       return;
     }
 
@@ -318,6 +402,7 @@ class NotificationAlarmService {
     required int hour,
     required int minute,
     bool skipTodayIfTaken = false,
+    DateTime? onceAt,
     DateTime? nowOverride,
     String? payload,
   }) async {
@@ -358,6 +443,7 @@ class NotificationAlarmService {
         AndroidNotificationAction(
           'SNOOZE_15',
           'Snooze 15m',
+          showsUserInterface: true,
         ),
       ],
     );
@@ -371,9 +457,9 @@ class NotificationAlarmService {
       id: id,
       title: 'Time for your dose: $medicineName',
       body: 'Take $doseAmount unit(s) • ${mealRelation.replaceAll('_', ' ')}',
-      scheduledDate: scheduledDate,
+      scheduledDate: onceAt == null ? scheduledDate : tz.TZDateTime.from(onceAt,tz.local),
       notificationDetails: platformDetails,
-      matchDateTimeComponents: DateTimeComponents.time,
+      matchDateTimeComponents: onceAt == null ? DateTimeComponents.time : null,
       payload: payload,
     );
   }
@@ -389,43 +475,34 @@ class NotificationAlarmService {
     ensureTimeZonesInitialized();
     final now = nowOverride ?? DateTime.now();
 
-    // Clear all previous follow-up slots so taken or deleted meds don't linger
-    for (int i = 0; i < DoseNotificationPlanner.followUpPoolMaxCount; i++) {
-      try {
-        await _dispatchCancel(DoseNotificationPlanner.followUpPoolStartId + i);
-      } catch (_) {}
-    }
-
-    int primaryCount = 0;
-    for (final sched in schedules) {
-      final (hour, minute) = DoseNotificationPlanner.parseTimeOfDay(sched.timeOfDay);
-      final medName = medicineNamesByCabinetId[sched.cabinetItemId] ?? 'Medicine';
-      final isTakenToday = takenScheduleIdsToday.contains(sched.id);
-
-      try {
-        await scheduleDoseAlarm(
-          id: DoseNotificationPlanner.primaryAlarmIdForSchedule(sched.id),
-          medicineName: medName,
-          doseAmount: sched.formattedDoseAmount,
-          mealRelation: sched.mealRelation,
-          hour: hour,
-          minute: minute,
-          skipTodayIfTaken: isTakenToday,
-          nowOverride: now,
-          payload: sched.id,
-        );
+    final desired = <int>{};
+    final registrations = <Future<void> Function()>[];
+    final pending = readPending != null ? await readPending!() : customZonedSchedule == null ? await _notificationsPlugin.pendingNotificationRequests() : <PendingNotificationRequest>[];
+    var primaryCount = 0;
+    int lastCourseOffset = 0;
+    for(final slot in schedules) {
+      if (!slot.isActiveOn(now)) continue;
+      final (h,m)=DoseNotificationPlanner.parseTimeOfDay(slot.timeOfDay);
+      final primary=DoseNotificationPlanner.primaryAlarmIdForSchedule(slot.id);
+      final taken=takenScheduleIdsToday.contains(slot.id);
+      void schedule(int id, DateTime? once) {
+        desired.add(id);
+        registrations.add(()=>scheduleDoseAlarm(id:id,medicineName:medicineNamesByCabinetId[slot.cabinetItemId] ?? 'Medicine',
+          doseAmount:slot.formattedDoseAmount,mealRelation:slot.mealRelation,hour:h,minute:m,skipTodayIfTaken:taken,
+          nowOverride:now,onceAt:once,payload: once == null ? slot.id : '${slot.id}|${DoseLog.formatDateKey(once)}'));
         primaryCount++;
-      } catch (e) {
-        debugPrint('Dose alarm schedule skipped: $e');
+      }
+      if(!taken) desired.add(_snoozeId(slot.id));
+      if (!slot.isAntibiotic) {schedule(primary,null); continue;}
+      final remaining=(slot.courseTotalDays ?? 1)-slot.dayOn(now);
+      if(remaining>lastCourseOffset) lastCourseOffset=remaining;
+      for(int day=0;day<=remaining;day++) {
+        final at=DateTime(now.year,now.month,now.day+day,h,m);
+        if(!at.isAfter(now) || day==0 && taken) continue;
+        final id=100000000 + DoseNotificationPlanner.primaryAlarmIdForSchedule('${slot.id}|${DoseLog.formatDateKey(at)}');
+        schedule(id,at);
       }
     }
-
-    final followUps = DoseNotificationPlanner.planFollowUps(
-      now: now,
-      schedules: schedules,
-      takenScheduleIdsToday: takenScheduleIdsToday,
-      medicineNamesByCabinetId: medicineNamesByCabinetId,
-    );
 
     const AndroidNotificationDetails followUpAndroidDetails = AndroidNotificationDetails(
       followUpChannelId,
@@ -443,22 +520,38 @@ class NotificationAlarmService {
     );
 
     int followUpCount = 0;
-    for (final item in followUps) {
-      try {
-        await _dispatchZonedSchedule(
-          id: item.id,
-          title: item.title,
-          body: item.body,
-          scheduledDate: tz.TZDateTime.from(item.triggerAt, tz.local),
-          notificationDetails: followUpDetails,
-          payload: item.scheduleIds.join(','),
-        );
+    // Today's exceptions and finite courses get dated reminders. After the
+    // last course day the remaining group repeats daily without opening the app.
+    for(int day=0;day<=lastCourseOffset+1;day++) {
+      final date=DateTime(now.year,now.month,now.day+day);
+      final recurring=day==lastCourseOffset+1;
+      final active=schedules.where((s)=>s.isActiveOn(now) && (s.isAntibiotic
+          ? day <= (s.courseTotalDays ?? 1)-s.dayOn(now) : true)).toList();
+      final plans=DoseNotificationPlanner.planFollowUps(now:day==0 ? now : date,
+        schedules:active,takenScheduleIdsToday:day==0 ? takenScheduleIdsToday : {},
+        medicineNamesByCabinetId:medicineNamesByCabinetId);
+      for(final plan in plans) {
+        final minute=plan.triggerAt.hour*60+plan.triggerAt.minute;
+        final dayKey=DateTime.utc(date.year,date.month,date.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+        final id=recurring ? 3000000+minute : 4000000+dayKey*1440+minute;
+        desired.add(id);
+        registrations.add(()=>_dispatchZonedSchedule(id:id,title:plan.title,body:plan.body,
+          scheduledDate:tz.TZDateTime.from(plan.triggerAt,tz.local),notificationDetails:followUpDetails,
+          matchDateTimeComponents:recurring ? DateTimeComponents.time : null,payload:plan.scheduleIds.join(',')));
         followUpCount++;
-      } catch (e) {
-        debugPrint('Follow-up schedule skipped: $e');
       }
     }
+    for(final request in pending) {
+      if(!desired.contains(request.id)) await _dispatchCancel(request.id);
+    }
 
+    if (customZonedSchedule == null && schedules.any((s)=>s.isActiveOn(now))) {
+      final android=_notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if(await android?.areNotificationsEnabled()==false) {
+        throw StateError('Notification permission is disabled');
+      }
+    }
+    for (final register in registrations) { await register(); }
     return DoseNotificationSyncResult(
       primaryAlarmsScheduled: primaryCount,
       groupedFollowUpsScheduled: followUpCount,
@@ -466,9 +559,7 @@ class NotificationAlarmService {
   }
 
   Future<void> cancelScheduleAlarm(String scheduleId) async {
-    try {
-      await _dispatchCancel(DoseNotificationPlanner.primaryAlarmIdForSchedule(scheduleId));
-    } catch (_) {}
+    await _dispatchCancel(DoseNotificationPlanner.primaryAlarmIdForSchedule(scheduleId));
   }
 
   Future<void> cancelAlarm(int id) async {

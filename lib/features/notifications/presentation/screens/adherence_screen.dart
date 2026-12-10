@@ -21,42 +21,19 @@ class AdherenceScreen extends ConsumerStatefulWidget {
 class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
   final Set<String> _processingScheduleIds = {};
 
-  Future<void> _syncAlarmsAndFollowUps({
-    List<IntakeSchedule>? schedulesOverride,
-    Set<String>? takenScheduleIdsOverride,
-    List<CabinetItem>? cabinetItemsOverride,
-  }) async {
-    final schedules = schedulesOverride ??
-        (ref.read(cabinetSchedulesProvider).valueOrNull ?? const <IntakeSchedule>[]);
-    final takenIds = takenScheduleIdsOverride ??
-        {
-          for (final log in ref.read(todayDoseLogsProvider).valueOrNull ?? const <DoseLog>[])
-            log.scheduleId,
-        };
-    final items = cabinetItemsOverride ??
-        (ref.read(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[]);
-
-    final medNames = <String, String>{
-      for (final item in items) item.id: item.brandName,
-    };
-
+  Future<bool> _syncAlarmsAndFollowUps() async {
     try {
-      await ref.read(notificationAlarmServiceProvider).syncAllDoseSchedulesAndFollowUps(
-            schedules: schedules,
-            takenScheduleIdsToday: takenIds,
-            medicineNamesByCabinetId: medNames,
-          );
-    } catch (e) {
-      debugPrint('Notification sync note: $e');
+      await ref.read(notificationAlarmServiceProvider).syncRepository(ref.read(cabinetRepositoryProvider));
+      return true;
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Reminder changes could not be scheduled. Check notification and exact alarm permissions.')));
+      return false;
     }
   }
 
   Future<void> _recordDose(
     IntakeSchedule schedule,
     CabinetItem item,
-    List<IntakeSchedule> allSchedules,
-    Set<String> existingTakenIds,
-    List<CabinetItem> allItems,
   ) async {
     if (_processingScheduleIds.contains(schedule.id)) return;
     setState(() => _processingScheduleIds.add(schedule.id));
@@ -68,11 +45,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
       );
 
       if (result != null && !result.wasBlocked) {
-        await _syncAlarmsAndFollowUps(
-          schedulesOverride: allSchedules,
-          takenScheduleIdsOverride: {...existingTakenIds, schedule.id},
-          cabinetItemsOverride: allItems,
-        );
+        await _syncAlarmsAndFollowUps();
       }
 
       if (mounted && result != null) {
@@ -101,6 +74,8 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
           );
         }
       }
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text("Could not record the dose. Check your dose history before retrying.")));
     } finally {
       if (mounted) {
         setState(() => _processingScheduleIds.remove(schedule.id));
@@ -110,26 +85,26 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
 
   Future<void> _deleteSchedule(
     IntakeSchedule schedule,
-    List<IntakeSchedule> allSchedules,
-    Set<String> takenIds,
-    List<CabinetItem> allItems,
   ) async {
-    await ref.read(cabinetRepositoryProvider).deleteSchedule(schedule.id);
-    await ref.read(notificationAlarmServiceProvider).cancelScheduleAlarm(schedule.id);
-    ref.invalidate(cabinetSchedulesProvider);
-    ref.invalidate(todayDoseLogsProvider);
+    try {
+      await ref.read(cabinetRepositoryProvider).deleteSchedule(schedule.id);
+      await ref.read(notificationAlarmServiceProvider).cancelScheduleAlarm(schedule.id);
+      ref.invalidate(cabinetSchedulesProvider);
+      ref.invalidate(todayDoseLogsProvider);
 
-    final remaining = allSchedules.where((s) => s.id != schedule.id).toList();
-    await _syncAlarmsAndFollowUps(
-      schedulesOverride: remaining,
-      takenScheduleIdsOverride: takenIds,
-      cabinetItemsOverride: allItems,
-    );
+      final synced = await _syncAlarmsAndFollowUps();
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Dose schedule & reminder removed.')),
-      );
+      if (mounted && synced) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dose schedule & reminder removed.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not remove the schedule or its reminder cleanly.')),
+        );
+      }
     }
   }
 
@@ -282,22 +257,25 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                       courseTotalDays: isAntibiotic ? courseTotalDays : null,
                       courseCurrentDay: isAntibiotic ? 1 : null,
                     );
-                    await ref.read(cabinetRepositoryProvider).addSchedule(newSched);
-
-                    final existingScheds =
-                        ref.read(cabinetSchedulesProvider).valueOrNull ?? const <IntakeSchedule>[];
-                    final updatedSchedules = [...existingScheds, newSched];
+                    try {
+                      await ref.read(cabinetRepositoryProvider).addSchedule(newSched);
+                    } catch (_) {
+                      if (dialogContext.mounted) Navigator.pop(dialogContext);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Could not save schedule. Please try again.')),
+                        );
+                      }
+                      return;
+                    }
 
                     ref.invalidate(cabinetSchedulesProvider);
                     ref.invalidate(todayDoseLogsProvider);
 
-                    await _syncAlarmsAndFollowUps(
-                      schedulesOverride: updatedSchedules,
-                      cabinetItemsOverride: cabinetItems,
-                    );
+                    final scheduled = await _syncAlarmsAndFollowUps();
 
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
-                    if (mounted) {
+                    if (mounted && scheduled) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
@@ -580,7 +558,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                   ),
                 );
                 final isTakenToday = takenScheduleIds.contains(schedule.id);
-                final isOutOfStock = item.quantityRemaining <= 0;
+                final isOutOfStock = item.isExpired || item.quantityRemaining < schedule.doseAmount;
                 final isProcessing = _processingScheduleIds.contains(schedule.id);
 
                 return Container(
@@ -655,9 +633,6 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                                         ),
                                         onPressed: () => _deleteSchedule(
                                           schedule,
-                                          schedules,
-                                          takenScheduleIds,
-                                          cabinetItems,
                                         ),
                                       ),
                                     ],
@@ -738,9 +713,13 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                               ),
                             ),
                             onPressed: null,
-                            child: const Text(
-                              'Out of Stock',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            child: Text(
+                              item.isExpired
+                                  ? 'Expired Pack'
+                                  : (item.quantityRemaining <= 0
+                                      ? 'Out of Stock'
+                                      : 'Insufficient Stock'),
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                             ),
                           )
                         else
@@ -757,9 +736,6 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                                 : () => _recordDose(
                                       schedule,
                                       item,
-                                      schedules,
-                                      takenScheduleIds,
-                                      cabinetItems,
                                     ),
                             icon: const Icon(Icons.check_rounded, size: 16),
                             label: const Text(

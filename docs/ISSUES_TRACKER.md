@@ -36,7 +36,7 @@
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟢 **Completed** | Adherence / DB Integrity |
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟢 **Completed** | State / Error Handling |
 | **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟢 **Completed** | Scanner & Ingestion |
-| **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟡 **Pending** | Alarms & Notifications |
+| **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟢 **Completed** | Alarms & Notifications |
 
 ---
 
@@ -496,6 +496,19 @@
   4. Restored compact `PrescriptionScanModal` height (`< 500px`) by making the catalog search bar toggleable from the header Search icon and keeping copy clean/de-branded.
   5. Updated [`chemist_counter_overflow_test.dart`](../test/chemist_counter_overflow_test.dart), [`gemini_vision_scanner_test.dart`](../test/gemini_vision_scanner_test.dart), [`issue16_prescription_strip_expiry_test.dart`](../test/issue16_prescription_strip_expiry_test.dart), and added [`test/issue26_scanner_strength_and_qty_test.dart`](../test/issue26_scanner_strength_and_qty_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/chemist_counter_overflow_test.dart test/gemini_vision_scanner_test.dart test/issue16_prescription_strip_expiry_test.dart test/issue26_scanner_strength_and_qty_test.dart test/screen_overflow_audit_test.dart` passed.
+
+### Issue 27: Notification Actions, Midnight Sync, Deleted-Medicine Cleanup & Permission Surfacing
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. Notification action callbacks only logged debug text; tapping `Mark Taken` or `Snooze 15m` did not execute dose logging or reschedule snoozed reminders.
+  2. Grouped follow-ups were registered for today only without recurring next-day groups, `takenToday` state remained cached across midnight or app resume, deleting a medicine orphaned its repeating system alarm, and ending antibiotic courses left daily alarms repeating indefinitely.
+  3. Permission/scheduling errors were swallowed before `AdherenceScreen` showed user feedback, and unknown Android TZ aliases lacked a `try/catch` guard.
+* **Changes Made:**
+  1. Added native Android timezone channel in [`MainActivity.kt`](../android/app/src/main/kotlin/com/medwise/medwise/MainActivity.kt) with safe offset fallback in [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart).
+  2. Implemented `handleAction` (`MARK_TAKEN` & `SNOOZE_15`), `launchAction`, serialized `syncRepository`, orphaned pending-alarm reconciliation, finite antibiotic per-day alarms ending on `courseTotalDays`, multi-day/recurring follow-up groups, and permission-failure `StateError` detection in [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart).
+  3. Wired action handlers and startup sync into [`main.dart`](../lib/main.dart), added midnight `Timer` + lifecycle resume invalidation (`cabinetDateProvider`) in [`cabinet_controller.dart`](../lib/features/cabinet/presentation/controllers/cabinet_controller.dart) and [`app.dart`](../lib/app.dart), synced deleted items safely in `CabinetNotifier.deleteItem`, and updated [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) to surface permission/sync errors rather than showing false success.
+  4. Added comprehensive tests in [`test/issue27_notification_actions_and_sync_test.dart`](../test/issue27_notification_actions_and_sync_test.dart) and [`test/logic_regressions_test.dart`](../test/logic_regressions_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and full `flutter test` (**all 81 tests passed**).
 
 ---
 

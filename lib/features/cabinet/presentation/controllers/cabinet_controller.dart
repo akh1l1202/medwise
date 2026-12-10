@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+import 'package:medwise/features/notifications/services/notification_alarm_service.dart';
 import 'dart:async';
 import 'package:uuid/uuid.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,6 +101,11 @@ class CabinetNotifier extends AsyncNotifier<List<CabinetItem>> {
     ref.invalidate(cabinetSchedulesProvider);
     ref.invalidate(todayDoseLogsProvider);
     await refresh();
+    try {
+      await ref.read(notificationAlarmServiceProvider).syncRepository(repo);
+    } on MissingPluginException {
+      // Headless desktop/VM test runners without platform notification plugin channels
+    }
   }
 
   Future<void> markOpenedToday(String id) async {
