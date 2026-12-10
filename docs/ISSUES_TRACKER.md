@@ -29,6 +29,14 @@
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟢 **Completed** | Cabinet UX / Duplicate Prevention |
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟢 **Completed** | Clinical Safety / Adherence |
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟢 **Completed** | Notifications / Alarms & UX |
+| **20** | Fix profile edits triggering cascading SQLite deletes on cabinet items, schedules & dose logs | 🟢 **Completed** | Database / Data Integrity |
+| **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟡 **Pending** | Clinical Safety / Interactions |
+| **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟡 **Pending** | Smart Buy / Domain Logic |
+| **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟡 **Pending** | Catalog DB / Cabinet Add |
+| **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟡 **Pending** | Adherence / DB Integrity |
+| **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟡 **Pending** | State / Error Handling |
+| **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟡 **Pending** | Scanner & Ingestion |
+| **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟡 **Pending** | Alarms & Notifications |
 
 ---
 
@@ -409,6 +417,14 @@
   4. Updated [`main.dart`](../lib/main.dart) to sync active schedules and today's pending missed-dose follow-ups automatically on app startup.
   5. Added unit & widget tests in [`test/issue19_custom_time_and_grouped_followups_test.dart`](../test/issue19_custom_time_and_grouped_followups_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 54 tests passed**).
+
+### Issue 20: Prevent Cascading Deletes on Profile Updates
+* **Status:** 🟢 **Completed**
+* **Root Cause:** `ProfileRepository.saveProfile` used `ConflictAlgorithm.replace` (`INSERT OR REPLACE`), which deletes the existing parent row in `family_profiles` before inserting, firing SQLite `ON DELETE CASCADE` across `cabinet_items`, `intake_schedules`, and `dose_logs`.
+* **Changes Made:**
+  1. Updated [`profile_repository.dart`](../lib/features/profiles/data/repositories/profile_repository.dart) to update the existing profile row inside a transaction first and insert only when `changed == 0`.
+  2. Added [`test/issue20_profile_cascade_test.dart`](../test/issue20_profile_cascade_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue20_profile_cascade_test.dart` passed.
 
 ---
 

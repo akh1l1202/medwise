@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sqflite/sqflite.dart';
 import '../../../../core/database/cabinet_db_helper.dart';
 import '../models/family_profile.dart';
 
@@ -46,11 +45,11 @@ class ProfileRepository {
 
   Future<void> saveProfile(FamilyProfile profile) async {
     final db = await _dbHelper.database;
-    await db.insert(
-      'family_profiles',
-      profile.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.transaction((txn) async {
+      final changed = await txn.update('family_profiles', profile.toMap(),
+          where: 'id = ?', whereArgs: [profile.id]);
+      if (changed == 0) await txn.insert('family_profiles', profile.toMap());
+    });
   }
 
   Future<void> deleteProfile(String id) async {
