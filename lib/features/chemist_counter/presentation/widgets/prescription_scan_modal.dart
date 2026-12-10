@@ -60,13 +60,16 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
   }
 
   void _addMedicineFromCatalog(MedicineRecord med) {
+    final defaultQty = Formatters.isOralSolidForm(med.dosageForm) ? med.packQuantity : 1;
     setState(() {
+      _showManualSearchField = false;
+      _errorMessage = null;
       _candidates.add(
         PrescriptionItemCandidate(
           rawLine: 'Manually Added: ${med.brandName}',
           matchedRecord: med,
           confidenceScore: 1.0,
-          quantity: med.packQuantity,
+          quantity: defaultQty,
           packQuantity: med.packQuantity,
           dosageInstruction: 'As directed by physician',
           isCatalogVerified: true,
@@ -207,15 +210,18 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
               final newName = nameCtrl.text.trim();
               final newStrength = strengthCtrl.text.trim();
               final newQty = int.tryParse(qtyCtrl.text.trim()) ?? candidate.quantity;
-              if (newName.isNotEmpty) {
+              if (newName.isNotEmpty && newQty > 0) {
                 setState(() {
                   _candidates[index] = candidate.copyWith(
                     matchedRecord: candidate.matchedRecord.copyWith(
+                      activeSalt: newName == candidate.matchedRecord.brandName ? candidate.matchedRecord.activeSalt : "",
                       brandName: newName,
                       strength: newStrength,
                     ),
                     quantity: newQty,
-                    confidenceScore: 1.0,
+                    isCatalogVerified: false,
+                    verificationWarning: null,
+                    confidenceScore: candidate.confidenceScore.clamp(0, 0.69),
                     isSelected: true,
                   );
                 });
@@ -409,6 +415,14 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
           ),
         ),
         IconButton(
+          icon: Icon(
+            _showManualSearchField ? Icons.search_off_rounded : Icons.search_rounded,
+            color: AppColors.primary,
+          ),
+          tooltip: 'Search Catalog Offline',
+          onPressed: () => setState(() => _showManualSearchField = !_showManualSearchField),
+        ),
+        IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.pop(context),
         ),
@@ -444,7 +458,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Crop the medicine list, then review the names, strengths, and quantities.',
+            'Crop the medicine list to extract details, or tap Search above for the offline catalog.',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.3),
           ),
@@ -554,7 +568,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
   @override
   Widget build(BuildContext context) {
     final selectedCount = _candidates.where((c) => c.isSelected).length;
-    final isInitialState = _imagePath == null;
+    final isInitialState = _imagePath == null && _candidates.isEmpty;
 
     return Container(
       decoration: const BoxDecoration(
@@ -581,6 +595,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
                   const SizedBox(height: 12),
                   _buildModalHeader(context),
                   const SizedBox(height: 14),
+                  if (_showManualSearchField) _buildCatalogSearchBar(),
                   _buildInitialUploadPrompt(),
                 ],
               ),
@@ -774,6 +789,7 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
                         onPressed: () => setState(() {
                           _imagePath = null;
                           _rawCapturedImagePath = null;
+                          _candidates = [];
                         }),
                         child: const Text('Retake', style: TextStyle(fontSize: 12)),
                       ),
@@ -850,6 +866,36 @@ class _PrescriptionScanModalState extends ConsumerState<PrescriptionScanModal> {
                                         '${med.activeSalt}${med.strength.isNotEmpty ? " • ${med.strength}" : ""}',
                                         style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                       ),
+                                      if (candidate.verificationWarning != null || !candidate.isCatalogVerified) ...[
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.warningSurface,
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: AppColors.warningBorder),
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              const Icon(Icons.warning_amber_rounded,
+                                                  size: 16, color: AppColors.warning),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  candidate.verificationWarning ??
+                                                      'Unverified against catalog — confirm name and strength carefully.',
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: AppColors.textPrimary,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                       const SizedBox(height: 6),
                                       Wrap(
                                         spacing: 6,

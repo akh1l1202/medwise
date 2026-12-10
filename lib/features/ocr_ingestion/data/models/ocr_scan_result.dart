@@ -19,6 +19,7 @@ class OcrScanResult {
   final List<PrescriptionItemCandidate> extractedItems;
   final DocumentType documentType;
   final String? rejectionReason;
+  final String? verificationWarning;
   final String? modelUsed;
 
   const OcrScanResult({
@@ -32,6 +33,7 @@ class OcrScanResult {
     this.extractedItems = const [],
     this.documentType = DocumentType.medicinePackaging,
     this.rejectionReason,
+    this.verificationWarning,
     this.modelUsed,
   });
 

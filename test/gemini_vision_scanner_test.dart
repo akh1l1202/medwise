@@ -126,7 +126,7 @@ GEMINI_API_KEY="AQ.TestKey1234567890"
               {
                 'brandName': 'Ascoril LS',
                 'activeSalt': 'Ambroxol + Levosalbutamol',
-                'potency': '100ml',
+                'potency': '30mg + 1mg + 50mg/5ml',
                 'medicineType': 'Syrup',
                 'frequency': 'TDS',
                 'days': 5,

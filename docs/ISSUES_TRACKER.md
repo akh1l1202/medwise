@@ -35,7 +35,7 @@
 | **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟢 **Completed** | Catalog DB / Cabinet Add |
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟢 **Completed** | Adherence / DB Integrity |
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟢 **Completed** | State / Error Handling |
-| **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟡 **Pending** | Scanner & Ingestion |
+| **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟢 **Completed** | Scanner & Ingestion |
 | **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟡 **Pending** | Alarms & Notifications |
 
 ---
@@ -482,6 +482,20 @@
   2. Updated [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) with double-submit locking (`_checkingOut`), transactional `addItems` checkout, active profile scoping, and retry-safe error SnackBars keeping the cart intact on failure.
   3. Added try/catch error SnackBars in [`existing_cabinet_match_card.dart`](../lib/features/cabinet/presentation/widgets/existing_cabinet_match_card.dart) and write callers, updated [`issue16`](../test/issue16_prescription_strip_expiry_test.dart) / [`issue17`](../test/issue17_duplicate_cabinet_topup_test.dart) mocks, and added [`test/issue25_expiry_lots_and_error_surfacing_test.dart`](../test/issue25_expiry_lots_and_error_surfacing_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue16_prescription_strip_expiry_test.dart test/issue17_duplicate_cabinet_topup_test.dart test/issue25_expiry_lots_and_error_surfacing_test.dart` passed.
+
+### Issue 26: Scanner Strength Conflicts, Prescription `101`/`SOS` Quantities & Modal Layout
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. Conflicting scanned strengths (e.g. `Dolo 650 Tablet` scanned as `500mg` vs catalog `650mg`) were either overwritten or dropped without surfacing an explicit conflict warning to the reviewer.
+  2. `_resolveQuantity` treated non-hyphenated `101` / strip-echoed totals and explicit `SOS` counts (`3` tabs) inconsistently, and `scanPackagingImage` temporarily bypassed vision recognition whenever `customCaller == null` instead of using it as an offline fallback only.
+  3. Unconditional search-bar expansion inflated `PrescriptionScanModal` open height to `541px` (`> 500px`) and leaked forbidden `"Google"` copy.
+* **Changes Made:**
+  1. Added `verificationWarning` to [`PrescriptionItemCandidate`](../lib/features/ocr_ingestion/data/models/prescription_item_candidate.dart) and [`OcrScanResult`](../lib/features/ocr_ingestion/data/models/ocr_scan_result.dart), surfacing explicit strength/form conflicts in both [`gemini_vision_scanner_service.dart`](../lib/features/ocr_ingestion/domain/services/gemini_vision_scanner_service.dart) (`_matchWithLocalCatalog` & `matchPrintedPackaging`), [`prescription_scan_modal.dart`](../lib/features/chemist_counter/presentation/widgets/prescription_scan_modal.dart), and [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart).
+  2. Updated `_resolveQuantity` so `101` × `7` days computes `14` (even if LLM echoed strip size `15`), explicit `SOS` multi-unit counts (`>= 2`, e.g. `3`) are respected, and vague `SOS` counts (`null`/`1`) still default to 1 full strip.
+  3. Made `scanPackagingImage` use cropped vision recognition primarily with local ML Kit OCR fallback strictly when offline or missing an API key (`google_mlkit_text_recognition` retained solely for this offline packaging fallback).
+  4. Restored compact `PrescriptionScanModal` height (`< 500px`) by making the catalog search bar toggleable from the header Search icon and keeping copy clean/de-branded.
+  5. Updated [`chemist_counter_overflow_test.dart`](../test/chemist_counter_overflow_test.dart), [`gemini_vision_scanner_test.dart`](../test/gemini_vision_scanner_test.dart), [`issue16_prescription_strip_expiry_test.dart`](../test/issue16_prescription_strip_expiry_test.dart), and added [`test/issue26_scanner_strength_and_qty_test.dart`](../test/issue26_scanner_strength_and_qty_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/chemist_counter_overflow_test.dart test/gemini_vision_scanner_test.dart test/issue16_prescription_strip_expiry_test.dart test/issue26_scanner_strength_and_qty_test.dart test/screen_overflow_audit_test.dart` passed.
 
 ---
 

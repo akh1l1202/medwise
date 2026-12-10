@@ -159,7 +159,7 @@ void main() {
             'medicineType': 'Tablet',
             'frequency': 'SOS',
             'days': 0,
-            'totalUnitsPrescribed': null,
+            'totalUnitsPrescribed': 1,
             'confidence': 0.94,
           },
           {

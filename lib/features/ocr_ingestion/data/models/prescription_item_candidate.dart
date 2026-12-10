@@ -15,6 +15,7 @@ class PrescriptionItemCandidate {
   final String? batchNumber;
   final int? packQuantity;
   final bool isCatalogVerified;
+  final String? verificationWarning;
   final List<MatchCandidate> alternateMatches;
   bool isSelected;
 
@@ -32,6 +33,7 @@ class PrescriptionItemCandidate {
     this.batchNumber,
     this.packQuantity,
     this.isCatalogVerified = false,
+    this.verificationWarning,
     this.alternateMatches = const [],
     this.isSelected = true,
   });
@@ -53,6 +55,7 @@ class PrescriptionItemCandidate {
     String? batchNumber,
     int? packQuantity,
     bool? isCatalogVerified,
+    String? verificationWarning,
     List<MatchCandidate>? alternateMatches,
     bool? isSelected,
   }) {
@@ -70,6 +73,7 @@ class PrescriptionItemCandidate {
       batchNumber: batchNumber ?? this.batchNumber,
       packQuantity: packQuantity ?? this.packQuantity,
       isCatalogVerified: isCatalogVerified ?? this.isCatalogVerified,
+      verificationWarning: verificationWarning ?? this.verificationWarning,
       alternateMatches: alternateMatches ?? this.alternateMatches,
       isSelected: isSelected ?? this.isSelected,
     );

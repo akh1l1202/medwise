@@ -13,7 +13,6 @@ import '../../../cabinet/presentation/widgets/existing_cabinet_match_card.dart';
 import '../../../chemist_counter/presentation/widgets/prescription_scan_modal.dart';
 import '../../data/models/match_candidate.dart';
 import '../../data/models/ocr_scan_result.dart';
-import '../../domain/services/gemini_vision_scanner_service.dart';
 import '../controllers/ocr_review_controller.dart';
 import 'prescription_crop_screen.dart';
 
@@ -135,6 +134,12 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   }
 
   void _populateFieldsFromScan(OcrScanResult result) {
+    _selectedCandidate = null;
+    _brandController.clear();
+    _saltController.clear();
+    _strengthController.clear();
+    _quantityController.clear();
+    _selectedPackQuantity = 1;
     if (result.bestMatch != null) {
       _applyCandidate(result.bestMatch!, packQtyOverride: result.detectedPackQuantity);
     } else if (result.extractedItems.isNotEmpty) {
@@ -169,12 +174,12 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     final qty = packQtyOverride ?? med.packQuantity;
     setState(() {
       _selectedCandidate = candidate;
-      _selectedPackQuantity = med.packQuantity;
+      _selectedPackQuantity = Formatters.isOralSolidForm(med.dosageForm) ? qty : 1;
       _brandController.text = med.brandName;
       _saltController.text = med.activeSalt;
       _strengthController.text = med.strength;
       _selectedForm = _dosageForms.contains(med.dosageForm) ? med.dosageForm : 'Tablet';
-      _quantityController.text = qty.toString();
+      _quantityController.text = Formatters.isOralSolidForm(med.dosageForm) ? qty.toString() : "1";
     });
   }
 
@@ -203,7 +208,12 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
       createdAt: DateTime.now(),
     );
 
-    await ref.read(cabinetNotifierProvider.notifier).addItem(item);
+    try {
+      await ref.read(cabinetNotifierProvider.notifier).addItem(item);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save the medicine. Please retry.')));
+      return;
+    }
 
     _resetReviewState();
 
@@ -308,7 +318,6 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   }
 
   Widget _buildErrorState(Object err) {
-    final isMissingKey = err is GeminiApiKeyMissingException;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -335,7 +344,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              isMissingKey ? 'Scanning is unavailable. Add the medicine manually.' : 'Check your connection and try again.',
+              'Retake the packaging photo or enter the medicine in the cabinet.',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
             ),
@@ -687,6 +696,36 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           ),
           const SizedBox(height: 16),
 
+          if (result.verificationWarning != null ||
+              (result.bestMatch == null && result.rawExtractedLines.isNotEmpty)) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.warningSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.warningBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      result.verificationWarning ??
+                          'Unverified scan (${result.rawExtractedLines.join(" ")}). Verify name and strength carefully before saving.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (result.hasNoExtractedText) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 16),
@@ -755,6 +794,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               final cabinetItems =
                   ref.watch(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[];
               final existingMatch = CabinetDuplicateMatcher.findBestMatch(
+        form: _selectedForm,
                 brandName: _brandController.text,
                 activeSalt: _saltController.text,
                 strength: _strengthController.text,
