@@ -7,7 +7,9 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/confidence_badge_utils.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../cabinet/data/models/cabinet_item.dart';
+import '../../../cabinet/domain/services/cabinet_duplicate_matcher.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
+import '../../../cabinet/presentation/widgets/existing_cabinet_match_card.dart';
 import '../../../chemist_counter/presentation/widgets/prescription_scan_modal.dart';
 import '../../data/models/match_candidate.dart';
 import '../../data/models/ocr_scan_result.dart';
@@ -203,11 +205,25 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
 
     await ref.read(cabinetNotifierProvider.notifier).addItem(item);
 
+    _resetReviewState();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Verified and saved ${item.brandName} to your cabinet!'),
+          backgroundColor: AppColors.safe,
+        ),
+      );
+    }
+  }
+
+  void _resetReviewState() {
     ref.read(ocrReviewStateProvider.notifier).reset();
     setState(() {
       _imagePath = null;
       _rawCapturedImagePath = null;
       _selectedCandidate = null;
+      _selectedPackQuantity = 10;
       _brandController.clear();
       _saltController.clear();
       _strengthController.clear();
@@ -215,11 +231,30 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
       _batchController.clear();
       _quantityController.text = '10';
     });
+  }
+
+  Future<void> _handleTopUpExisting(
+    CabinetItem existingItem,
+    double additionalQty,
+    String? enteredExpiryRaw,
+  ) async {
+    final updated = await ref.read(cabinetNotifierProvider.notifier).topUpExistingItem(
+          existingItem: existingItem,
+          additionalQuantity: additionalQty,
+          enteredExpiryRaw: enteredExpiryRaw,
+        );
+
+    _resetReviewState();
 
     if (mounted) {
+      final summary = Formatters.formatStripBreakdown(
+        totalQuantity: updated.quantityRemaining,
+        packQuantity: updated.packQuantity,
+        dosageForm: updated.form,
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Verified and saved ${item.brandName} to your cabinet!'),
+          content: Text('Updated ${updated.brandName} stock: $summary'),
           backgroundColor: AppColors.safe,
         ),
       );
@@ -715,6 +750,27 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           const Divider(),
           const SizedBox(height: 12),
 
+          Builder(
+            builder: (context) {
+              final cabinetItems =
+                  ref.watch(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[];
+              final existingMatch = CabinetDuplicateMatcher.findBestMatch(
+                brandName: _brandController.text,
+                activeSalt: _saltController.text,
+                strength: _strengthController.text,
+                cabinetItems: cabinetItems,
+              );
+              if (existingMatch == null) return const SizedBox.shrink();
+              return ExistingCabinetMatchCard(
+                match: existingMatch,
+                defaultAdditionalQuantity:
+                    int.tryParse(_quantityController.text.trim()) ?? _selectedPackQuantity,
+                enteredExpiryRaw: _expiryController.text,
+                onTopUpExisting: _handleTopUpExisting,
+              );
+            },
+          ),
+
           const Text(
             'Review Extracted Details (Edit before saving)',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
@@ -722,11 +778,13 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _brandController,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Brand Name *'),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _saltController,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'Active Salt *'),
           ),
           const SizedBox(height: 12),
@@ -735,6 +793,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: TextField(
                   controller: _strengthController,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(labelText: 'Potency / Strength'),
                 ),
               ),
@@ -768,6 +827,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: TextField(
                   controller: _expiryController,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Expiry (Optional)',
                     hintText: 'MM/YYYY or unmarked',

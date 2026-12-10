@@ -6,7 +6,9 @@ import '../../../../core/utils/formatters.dart';
 import '../../../medicine_catalog/data/models/medicine_record.dart';
 import '../../../medicine_catalog/data/repositories/medicine_catalog_repository.dart';
 import '../../data/models/cabinet_item.dart';
+import '../../domain/services/cabinet_duplicate_matcher.dart';
 import '../controllers/cabinet_controller.dart';
+import '../widgets/existing_cabinet_match_card.dart';
 import '../../../profiles/presentation/controllers/profile_controller.dart';
 
 class AddMedicineScreen extends ConsumerStatefulWidget {
@@ -95,6 +97,33 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     });
   }
 
+  Future<void> _handleTopUpExisting(
+    CabinetItem existingItem,
+    double additionalQty,
+    String? enteredExpiryRaw,
+  ) async {
+    final updated = await ref.read(cabinetNotifierProvider.notifier).topUpExistingItem(
+          existingItem: existingItem,
+          additionalQuantity: additionalQty,
+          enteredExpiryRaw: enteredExpiryRaw,
+        );
+
+    if (mounted) {
+      final summary = Formatters.formatStripBreakdown(
+        totalQuantity: updated.quantityRemaining,
+        packQuantity: updated.packQuantity,
+        dosageForm: updated.form,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Updated ${updated.brandName} stock: $summary'),
+          backgroundColor: AppColors.safe,
+        ),
+      );
+      Navigator.pop(context);
+    }
+  }
+
   Future<void> _saveMedicine() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -130,6 +159,14 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cabinetItems = ref.watch(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[];
+    final existingMatch = CabinetDuplicateMatcher.findBestMatch(
+      brandName: _brandNameController.text,
+      activeSalt: _activeSaltController.text,
+      strength: _strengthController.text,
+      cabinetItems: cabinetItems,
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Add to Cabinet'),
@@ -194,6 +231,14 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
               const SizedBox(height: 24),
               const Divider(),
               const SizedBox(height: 16),
+              if (existingMatch != null)
+                ExistingCabinetMatchCard(
+                  match: existingMatch,
+                  defaultAdditionalQuantity:
+                      int.tryParse(_quantityController.text.trim()) ?? _selectedPackQuantity,
+                  enteredExpiryRaw: _expiryController.text,
+                  onTopUpExisting: _handleTopUpExisting,
+                ),
               // Form Fields
               const Text(
                 'Medicine Details',
@@ -202,6 +247,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _brandNameController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Brand Trade Name *',
                   hintText: 'e.g. Dolo 650',
@@ -211,6 +257,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _activeSaltController,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Active Salt / Composition *',
                   hintText: 'e.g. Paracetamol',
@@ -223,6 +270,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _strengthController,
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Strength',
                         hintText: 'e.g. 650mg',
@@ -271,6 +319,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _expiryController,
+                      onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Expiry (Optional)',
                         hintText: 'MM/YYYY or unmarked',

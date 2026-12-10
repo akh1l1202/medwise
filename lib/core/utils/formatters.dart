@@ -36,6 +36,21 @@ class Formatters {
     return clean;
   }
 
+  static bool isOralSolidForm(String dosageForm) {
+    final lower = dosageForm.toLowerCase();
+    return !(lower.contains('syrup') ||
+        lower.contains('suspension') ||
+        lower.contains('liquid') ||
+        lower.contains('drop') ||
+        lower.contains('ointment') ||
+        lower.contains('cream') ||
+        lower.contains('gel') ||
+        lower.contains('spray') ||
+        lower.contains('inhaler') ||
+        lower.contains('inj') ||
+        lower.contains('vial'));
+  }
+
   /// Formats quantity with explicit strip breakdown for oral tablets/capsules
   /// (e.g. "15 tabs (in 1 strip) × 2 strips") and form-accurate units for liquids/topicals.
   static String formatStripBreakdown({

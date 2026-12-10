@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:medwise/core/utils/formatters.dart';
 import 'package:medwise/features/cabinet/data/models/cabinet_item.dart';
 import 'package:medwise/features/cabinet/data/models/intake_schedule.dart';
 import 'package:medwise/features/cabinet/data/repositories/cabinet_repository.dart';
@@ -50,6 +51,24 @@ class CabinetNotifier extends AsyncNotifier<List<CabinetItem>> {
       final activeProfile = ref.read(selectedProfileIdProvider);
       return await repository.getCabinetItems(profileId: activeProfile);
     });
+  }
+
+  /// Increments an already-present medicine's remaining quantity and optionally
+  /// updates its expiry only if the user explicitly typed a new date.
+  Future<CabinetItem> topUpExistingItem({
+    required CabinetItem existingItem,
+    required double additionalQuantity,
+    String? enteredExpiryRaw,
+  }) async {
+    final trimmedExpiry = enteredExpiryRaw?.trim() ?? '';
+    final updated = existingItem.copyWith(
+      quantityRemaining: existingItem.quantityRemaining + additionalQuantity,
+      printedExpiry: trimmedExpiry.isNotEmpty
+          ? Formatters.normalizeOptionalExpiry(trimmedExpiry)
+          : existingItem.printedExpiry,
+    );
+    await updateItem(updated);
+    return updated;
   }
 
   Future<void> deleteItem(String id) async {

@@ -119,13 +119,12 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
       final normalizedExpiry = Formatters.normalizeOptionalExpiry(enteredExpiryRaw);
 
       if (eval.hasCabinetEquivalence && eval.matchingCabinetItem != null && !eval.strengthMismatch) {
-        // Increment existing matching item
-        final existing = eval.matchingCabinetItem!;
-        final updated = existing.copyWith(
-          quantityRemaining: existing.quantityRemaining + buyAmount,
-          printedExpiry: enteredExpiryRaw.trim().isNotEmpty ? normalizedExpiry : existing.printedExpiry,
+        // Increment existing matching item via shared notifier helper
+        await cabinetNotifier.topUpExistingItem(
+          existingItem: eval.matchingCabinetItem!,
+          additionalQuantity: buyAmount,
+          enteredExpiryRaw: enteredExpiryRaw,
         );
-        await cabinetNotifier.updateItem(updated);
       } else {
         // Add as a new cabinet item (unmarked expiry unless user explicitly provided one)
         final newItem = CabinetItem(

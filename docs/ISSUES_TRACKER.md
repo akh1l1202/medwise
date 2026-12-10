@@ -26,7 +26,7 @@
 | **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟢 **Completed** | Search / SQLite FTS5 Ranking |
 | **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟢 **Completed** | Responsive UI / Overflow Fixes |
 | **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟢 **Completed** | Prescription Sync / Domain Logic |
-| **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟡 **Pending** | Cabinet UX / Duplicate Prevention |
+| **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟢 **Completed** | Cabinet UX / Duplicate Prevention |
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟡 **Pending** | Clinical Safety / Adherence |
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟡 **Pending** | Notifications / Alarms & UX |
 
@@ -372,11 +372,16 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 40 tests passed**).
 
 ### Issue 17: Existing Cabinet Medicine Detection & Top-Up Quantity Flow When Adding
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - In [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) (and scanner save flow), automatically compare the selected/typed medicine against existing cabinet inventory (matching brand or active salt + strength).
-  - If a match exists, show a prominent interactive card: `"Already Present in your Cabinet: <Brand Name>"`.
-  - Tapping it displays the current available quantity in the cabinet and allows the user to enter additional units bought to increment and update the existing medicine's quantity in place.
+* **Status:** 🟢 **Completed**
+* **Root Cause:**
+  - While Chemist Counter Smart Buy checked existing cabinet stock via `SaltEquivalenceService`, [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) and [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart) saved new `CabinetItem` records without comparing against active cabinet inventory or allowing users to top up existing packs.
+* **Changes Made:**
+  1. Created shared domain matcher [`cabinet_duplicate_matcher.dart`](../lib/features/cabinet/domain/services/cabinet_duplicate_matcher.dart) (`CabinetDuplicateMatcher`) matching active non-expired cabinet stock by normalized brand name, same active salt + compatible strength, or high Dice similarity (while blocking accidental cross-strength merges like `500mg` vs `650mg`).
+  2. Added `CabinetNotifier.topUpExistingItem` in [`cabinet_controller.dart`](../lib/features/cabinet/presentation/controllers/cabinet_controller.dart) as a shared single source of truth for incrementing existing cabinet quantities (and reused it across [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart), [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart), and [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart)).
+  3. Built shared interactive expandable widget [`existing_cabinet_match_card.dart`](../lib/features/cabinet/presentation/widgets/existing_cabinet_match_card.dart) (`ExistingCabinetMatchCard`) displaying `"Already Present in your Cabinet: <Brand>"`, expanding on tap to reveal available quantity with strip breakdown, `-`/`+` stepper, `+1 strip` shortcut, live total preview, and **`Update Existing Medicine Quantity`** CTA.
+  4. Wired live comparison and top-up into both [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) and [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart).
+  5. Added unit & widget tests in [`test/issue17_duplicate_cabinet_topup_test.dart`](../test/issue17_duplicate_cabinet_topup_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 45 tests passed**).
 
 ### Issue 18: Enforce Prescribed Daily Dose Limits on Dose Adherence
 * **Status:** 🟡 **Pending**
