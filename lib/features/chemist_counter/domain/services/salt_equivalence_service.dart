@@ -15,86 +15,104 @@ class SaltEquivalenceService {
     required ChemistCartItem cartItem,
     required List<CabinetItem> cabinetItems,
   }) {
-    final prescribedSalt = _normalize(cartItem.activeSalt);
-    final prescribedStrength = _normalize(cartItem.prescribedStrength);
-
-    // Filter valid, non-expired items sharing the same active salt
-    final matchingItems = cabinetItems.where((item) {
-      if (item.isExpired) return false;
-      return _normalize(item.activeSalt) == prescribedSalt;
-    }).toList();
-
-    if (matchingItems.isEmpty) {
-      // No active salt match at home -> user must purchase full prescribed amount
-      return SmartBuyResult(
-        cartItem: cartItem,
-        matchingCabinetItem: null,
-        quantityAlreadyOwned: 0.0,
-        recommendedBuyQuantity: cartItem.quantityPrescribed,
-        estimatedSavings: 0.0,
-        strengthMismatch: false,
-      );
-    }
-
-    // Sort to prioritize exact strength matches first
-    matchingItems.sort((a, b) {
-      final aMatchesStrength = _normalize(a.strength) == prescribedStrength;
-      final bMatchesStrength = _normalize(b.strength) == prescribedStrength;
-      if (aMatchesStrength && !bMatchesStrength) return -1;
-      if (!aMatchesStrength && bMatchesStrength) return 1;
-      return b.quantityRemaining.compareTo(a.quantityRemaining);
-    });
-
-    final bestMatch = matchingItems.first;
-    final bestMatchStrength = _normalize(bestMatch.strength);
-
-    final isStrengthMismatch = prescribedStrength.isNotEmpty &&
-        bestMatchStrength.isNotEmpty &&
-        prescribedStrength != bestMatchStrength;
-
-    if (isStrengthMismatch) {
-      return SmartBuyResult(
-        cartItem: cartItem,
-        matchingCabinetItem: bestMatch,
-        quantityAlreadyOwned: bestMatch.quantityRemaining,
-        recommendedBuyQuantity: cartItem.quantityPrescribed,
-        estimatedSavings: 0.0,
-        strengthMismatch: true,
-        strengthWarningMessage:
-            'Same active salt found (${bestMatch.activeSalt}), but different strength (${bestMatch.strength} at home vs ${cartItem.prescribedStrength} prescribed). Consult your doctor or chemist before substituting.',
-        storageLocation: bestMatch.storageLocation,
-      );
-    }
-
-    // Exact salt and strength match! Calculate Smart Buy recommendations
-    final owned = bestMatch.quantityRemaining;
-    final needed = cartItem.quantityPrescribed;
-    final recommendedBuy = (needed - owned).clamp(0.0, needed.toDouble()).ceil();
-    final quantitySaved = needed - recommendedBuy;
-    final savings = quantitySaved * cartItem.estimatedPricePerUnit;
-
-    return SmartBuyResult(
-      cartItem: cartItem,
-      matchingCabinetItem: bestMatch,
-      quantityAlreadyOwned: owned,
-      recommendedBuyQuantity: recommendedBuy,
-      estimatedSavings: savings,
-      strengthMismatch: false,
-      storageLocation: bestMatch.storageLocation,
-    );
+    return evaluateCart(cartItems: [cartItem], cabinetItems: cabinetItems).single;
   }
 
-  /// Evaluates an entire cart against the user's active home cabinet stock.
+  /// Evaluates every line in [cartItems] sequentially against shared unallocated
+  /// home stock so no tablet is double-counted across cart lines and split packs
+  /// of identical salt, known strength, and dosage form are summed.
   List<SmartBuyResult> evaluateCart({
     required List<ChemistCartItem> cartItems,
     required List<CabinetItem> cabinetItems,
   }) {
-    return cartItems
-        .map((item) => evaluateItem(cartItem: item, cabinetItems: cabinetItems))
-        .toList();
+    final available = {for (final item in cabinetItems) item.id: item.quantityRemaining};
+    final results = <SmartBuyResult>[];
+
+    for (final line in cartItems) {
+      final salt = _normalizeSalt(line.activeSalt);
+      final strength = _normalize(line.prescribedStrength);
+      final lineForm = _normalizeForm(line.dosageForm);
+
+      final matches = cabinetItems
+          .where(
+            (item) =>
+                !item.isExpired &&
+                (available[item.id] ?? 0) > 0 &&
+                _known(salt) &&
+                _normalizeSalt(item.activeSalt) == salt,
+          )
+          .toList()
+        ..sort((a, b) {
+          // Consume opened packs first, then larger packs deterministically
+          if (a.isOpened != b.isOpened) return a.isOpened ? -1 : 1;
+          return (available[b.id] ?? 0).compareTo(available[a.id] ?? 0);
+        });
+
+      CabinetItem? first;
+      CabinetItem? incompatible;
+      var owned = 0.0;
+      var needed = line.quantityPrescribed.clamp(0, 0x7fffffff).toDouble();
+
+      for (final item in matches) {
+        final itemStrength = _normalize(item.strength);
+        final itemForm = _normalizeForm(item.form);
+        final strengthOk = _known(strength) && _known(itemStrength) && strength == itemStrength;
+        final formOk = lineForm.isNotEmpty && lineForm == itemForm;
+
+        if (!strengthOk || !formOk) {
+          incompatible ??= item;
+          continue;
+        }
+
+        first ??= item;
+        final stock = available[item.id] ?? 0.0;
+        owned += stock;
+        final allocated = needed.clamp(0.0, stock);
+        available[item.id] = stock - allocated;
+        needed -= allocated;
+      }
+
+      final mismatch = first == null && incompatible != null;
+      final buyQty = needed.ceil();
+      results.add(
+        SmartBuyResult(
+          cartItem: line,
+          matchingCabinetItem: first ?? incompatible,
+          quantityAlreadyOwned: mismatch ? (available[incompatible.id] ?? 0.0) : owned,
+          recommendedBuyQuantity: buyQty,
+          estimatedSavings: (line.quantityPrescribed - buyQty) * line.estimatedPricePerUnit,
+          strengthMismatch: mismatch,
+          strengthWarningMessage: mismatch
+              ? 'Same active salt found at home (${incompatible.strength} ${incompatible.form}), '
+                  'but it does not match ${line.prescribedStrength} ${line.dosageForm} or strength is unverified.'
+              : null,
+          storageLocation: (first ?? incompatible)?.storageLocation,
+        ),
+      );
+    }
+
+    return results;
   }
+
+  bool _known(String s) =>
+      !{'', 'na', 'n/a', 'unknown', 'unspecified', 'generalformulation', 'allopathicformulation'}
+          .contains(s);
 
   String _normalize(String input) {
     return input.toLowerCase().replaceAll(RegExp(r'\s+'), '').trim();
+  }
+
+  String _normalizeSalt(String input) {
+    return _normalize(input)
+        .replaceAll('amoxycillin', 'amoxicillin')
+        .replaceAll('acetaminophen', 'paracetamol');
+  }
+
+  String _normalizeForm(String input) {
+    var clean = _normalize(input);
+    if (clean.endsWith('s') && clean.length > 3) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    return clean;
   }
 }

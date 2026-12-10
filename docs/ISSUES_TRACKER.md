@@ -31,7 +31,7 @@
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟢 **Completed** | Notifications / Alarms & UX |
 | **20** | Fix profile edits triggering cascading SQLite deletes on cabinet items, schedules & dose logs | 🟢 **Completed** | Database / Data Integrity |
 | **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟢 **Completed** | Clinical Safety / Interactions |
-| **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟡 **Pending** | Smart Buy / Domain Logic |
+| **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟢 **Completed** | Smart Buy / Domain Logic |
 | **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟡 **Pending** | Catalog DB / Cabinet Add |
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟡 **Pending** | Adherence / DB Integrity |
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟡 **Pending** | State / Error Handling |
@@ -436,6 +436,16 @@
   2. Filtered out `quantityRemaining <= 0` packs in [`interaction_alert_controller.dart`](../lib/features/drug_interactions/presentation/controllers/interaction_alert_controller.dart), propagated asset errors cleanly in [`drug_interaction_repository.dart`](../lib/features/drug_interactions/data/repositories/drug_interaction_repository.dart), and rendered all detected interactions (with severity styling and padded error feedback) in [`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart).
   3. Added tests in [`test/issue21_interaction_alerts_test.dart`](../test/issue21_interaction_alerts_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue21_interaction_alerts_test.dart test/screen_overflow_audit_test.dart` passed.
+
+### Issue 22: Smart Buy Multi-Line Allocation, Split-Lot Aggregation & Equivalence Guards
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. `SaltEquivalenceService.evaluateCart` checked every cart line independently against total stock and used only `matchingItems.first`, double-counting one pack across multiple cart lines while under-counting split home packs.
+  2. Incompatible dosage forms (e.g. `Injection` covering `Tablet`) and empty/unknown strengths bypassed mismatch detection.
+* **Changes Made:**
+  1. Updated [`salt_equivalence_service.dart`](../lib/features/chemist_counter/domain/services/salt_equivalence_service.dart) to track mutable unallocated units per pack across all cart lines, sum compatible lots, normalize salt spelling variants (`amoxycillin`/`amoxicillin`), and enforce known matching strength and dosage form.
+  2. Added [`test/issue22_smart_buy_allocation_test.dart`](../test/issue22_smart_buy_allocation_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue22_smart_buy_allocation_test.dart` passed.
 
 ---
 
