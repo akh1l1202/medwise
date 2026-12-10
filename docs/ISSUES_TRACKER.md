@@ -23,7 +23,7 @@
 | **11** | Feasibility analysis & architecture report for Google AI / Gemini Vision API hybrid OCR fallback | 🟢 **Completed** | Architectural Report / AI Integration |
 | **12** | Remove "2AM Quick Finder" (`EmergencySearchDialog`) feature across Cabinet UI, repository & tests | 🟢 **Completed** | UI Cleanup / Feature Removal |
 | **13** | Remove all user-facing Gemini/AI branding, trust badge, and API key override dialog/UI | 🟢 **Completed** | UI Copy & De-branding |
-| **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟡 **Pending** | Search / SQLite FTS5 Ranking |
+| **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟢 **Completed** | Search / SQLite FTS5 Ranking |
 | **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟡 **Pending** | Responsive UI / Overflow Fixes |
 | **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟡 **Pending** | Prescription Sync / Domain Logic |
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟡 **Pending** | Cabinet UX / Duplicate Prevention |
@@ -333,10 +333,15 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 26 tests passed**).
 
 ### Issue 14: Fix Catalog Search Ranking (Exact & Prefix Brand Matches First)
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - Fix [`medicine_catalog_repository.dart`](../lib/features/medicine_catalog/data/repositories/medicine_catalog_repository.dart) `searchMedicines` so exact matches and prefix brand matches (e.g. `Dolo 650` when searching `dolo`) rank at the top instead of substring/arbitrary matches like `Aeldolo 650` and `Aldoloc 20mg`.
-  - Applies uniformly across Chemist Counter Smart Buy, Add to Cabinet, and Prescription Manual Search.
+* **Status:** 🟢 **Completed & Committed**
+* **Root Cause:**
+  1. In [`medicine_catalog_repository.dart`](../lib/features/medicine_catalog/data/repositories/medicine_catalog_repository.dart), when FTS5 failed/was unavailable on Android SQLite or returned empty, `searchMedicines()` fell back to `WHERE brand_name LIKE '%query%' ORDER BY brand_name ASC LIMIT 20`. Because alphabetical ordering sorted `'A...'` ahead of `'D...'`, searching `"dolo"` returned `Adoloc 20mg`, `Aeldolo 650mg`, `Aldoloc`, `Aldolot`, and `Andolon` as #1–#5, pushing `Dolo` down to #6.
+  2. The FTS5 query also lacked an `ORDER BY` ranking clause (`LIMIT 20` returned raw rowid order) and stripped 1-character tokens (breaking `"pan d"` → `Pan-D`).
+* **Changes Made:**
+  1. Added a 7-tier relevance `CASE` ranking expression (`_rankOrderSql`) shared across both the FTS5 query and the tokenized `LIKE` fallback: exact brand match (`0`) → hyphen-normalized prefix word (`1`, e.g., `Dolo 650`, `Pan-D`) → brand prefix (`2`) → inner-word prefix (`3`) → first-token prefix (`4`) → active salt match (`5`) → mid-word substring (`6`), tie-breaking by `LENGTH(brand_name) ASC, brand_name ASC`.
+  2. Preserved single-character alphanumeric tokens when paired with significant tokens (so `"pan d"` matches `Pan-D Capsule PR` at #1), included `strength` in the tokenized `LIKE` fallback, and deduplicated identical `(brandName, activeSalt, strength, dosageForm)` rows via `_deduplicateAndLimit`.
+  3. Added [`test/catalog_search_ranking_test.dart`](../test/catalog_search_ranking_test.dart) covering FTS5 ranking, non-FTS5 Android `LIKE` fallback ranking, and the live 246k `indian_medicines.db` (`dolo`, `dolo 650`, `pan d`, `livogen`).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 29 tests passed**).
 
 ### Issue 15: Fix Pixel Overflows & Clipped Text (Cabinet Overview, Add to Cabinet, Strip & Box Scanner)
 * **Status:** 🟡 **Pending**
