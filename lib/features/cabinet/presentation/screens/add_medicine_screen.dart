@@ -175,7 +175,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                       final item = _autocompleteSuggestions[index];
                       return ListTile(
                         title: Text(item.brandName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${item.activeSalt} • ${item.strength} (${item.dosageForm})'),
+                        subtitle: Text(
+                          '${item.activeSalt} • ${item.strength} (${item.dosageForm})',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         trailing: const Icon(Icons.touch_app_outlined, color: AppColors.primary, size: 20),
                         onTap: () => _selectCatalogMedicine(item),
                       );
@@ -225,8 +229,20 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _selectedForm,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Form'),
-                      items: _forms.map((f) => DropdownMenuItem(value: f, child: Text(f))).toList(),
+                      items: _forms
+                          .map(
+                            (f) => DropdownMenuItem(
+                              value: f,
+                              child: Text(
+                                f,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
+                            ),
+                          )
+                          .toList(),
                       onChanged: (val) => setState(() => _selectedForm = val!),
                     ),
                   ),

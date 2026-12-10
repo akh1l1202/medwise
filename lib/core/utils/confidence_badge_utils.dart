@@ -67,12 +67,16 @@ class ConfidenceBadgeUtils {
             ),
           ),
           const SizedBox(width: 5),
-          Text(
-            labelText,
-            style: TextStyle(
-              color: color,
-              fontSize: compact ? 11 : 12,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              labelText,
+              style: TextStyle(
+                color: color,
+                fontSize: compact ? 11 : 12,
+                fontWeight: FontWeight.w600,
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
             ),
           ),
         ],

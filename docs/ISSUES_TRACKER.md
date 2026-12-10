@@ -24,7 +24,7 @@
 | **12** | Remove "2AM Quick Finder" (`EmergencySearchDialog`) feature across Cabinet UI, repository & tests | 🟢 **Completed** | UI Cleanup / Feature Removal |
 | **13** | Remove all user-facing Gemini/AI branding, trust badge, and API key override dialog/UI | 🟢 **Completed** | UI Copy & De-branding |
 | **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟢 **Completed** | Search / SQLite FTS5 Ranking |
-| **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟡 **Pending** | Responsive UI / Overflow Fixes |
+| **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟢 **Completed** | Responsive UI / Overflow Fixes |
 | **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟡 **Pending** | Prescription Sync / Domain Logic |
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟡 **Pending** | Cabinet UX / Duplicate Prevention |
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟡 **Pending** | Clinical Safety / Adherence |
@@ -344,12 +344,17 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 29 tests passed**).
 
 ### Issue 15: Fix Pixel Overflows & Clipped Text (Cabinet Overview, Add to Cabinet, Strip & Box Scanner)
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - **Cabinet Overview ([`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart)):** Redesign `_buildMicroDashboard` / `_buildMetricTile` so all metric labels (`Total Items`, `Low Stock`, `Expired / Alert`) display completely without ellipsis clipping on compact viewports.
-  - **Add to Cabinet ([`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart)):** Fix the 16px right-edge `RenderFlex` overflow (caused by unconstrained `DropdownButtonFormField` lacking `isExpanded: true` and narrow form rows).
-  - **Strip & Box Scanner ([`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart)):** Fix `RenderFlex` pixel overflows in the scanner prompt, header, and review form (`isExpanded: true` on dropdowns, responsive button/chip wrapping).
-  - Add compact viewport (`360x640`) widget overflow tests covering all three screens.
+* **Status:** 🟢 **Completed & Committed**
+* **Root Cause:**
+  1. **Cabinet Overview & Cards ([`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart), [`medicine_card.dart`](../lib/features/cabinet/presentation/widgets/medicine_card.dart)):** `_buildMetricTile` placed a `32px` icon beside text inside narrow 1/3-width columns, squeezing labels to `~46px` and truncating `"Low Stock"` / `"Expired / Alert"` with ellipsis. Additionally, `MedicineCard`'s footer `Row` (expiry badge + storage location) and `CabinetScreen`'s clinical alert `Row` lacked wrapping/flexibility on `360px` screens.
+  2. **Add to Cabinet ([`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart)):** `DropdownButtonFormField<String>` inside a half-width `Row` lacked `isExpanded: true`, causing long form labels like `'Ophthalmic Drop'` and `'Nasal Spray'` to overflow the right edge by `~16px`.
+  3. **Strip & Box Scanner ([`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart), [`confidence_badge_utils.dart`](../lib/core/utils/confidence_badge_utils.dart)):** Both `DropdownButtonFormField<String>` widgets (`Medicine Type` and `Location` `'Living Room Drawer'`) lacked `isExpanded: true`, `ConfidenceBadgeUtils.buildBadgeWidget` lacked `Flexible` around its label `Text`, and the loading/error/rejected screens were not scroll-wrapped.
+* **Changes Made:**
+  1. Refactored `_buildMetricTile` in [`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart) to stack icon + count cleanly above the full-width centered label, and wrapped the `Cabinet Overview` header and clinical alert text in `Flexible` / `Expanded`.
+  2. Converted [`medicine_card.dart`](../lib/features/cabinet/presentation/widgets/medicine_card.dart)'s footer badges `Row` into a responsive full-width `Wrap` with `Flexible` text truncation protection.
+  3. Set `isExpanded: true` and `TextOverflow.ellipsis` on all `DropdownButtonFormField` widgets in [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) and [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart), wrapped loading/error/rejected states in `SingleChildScrollView`, and wrapped [`confidence_badge_utils.dart`](../lib/core/utils/confidence_badge_utils.dart)'s label `Text` in `Flexible`.
+  4. Added [`test/screen_overflow_audit_test.dart`](../test/screen_overflow_audit_test.dart) testing all screens at `360x640` compact viewport (including verifying zero ellipsis clipping on Cabinet Overview labels and selecting `'Ophthalmic Drop'`).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 33 tests passed**).
 
 ### Issue 16: Optional Expiry Prompt on Prescription Import, `N tabs × M strips` Display, & SOS 1-Strip Default
 * **Status:** 🟡 **Pending**

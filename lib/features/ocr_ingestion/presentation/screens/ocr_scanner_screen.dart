@@ -15,7 +15,10 @@ import '../controllers/ocr_review_controller.dart';
 import 'prescription_crop_screen.dart';
 
 class OcrScannerScreen extends ConsumerStatefulWidget {
-  const OcrScannerScreen({super.key});
+  @visibleForTesting
+  final String? initialImagePath;
+
+  const OcrScannerScreen({super.key, this.initialImagePath});
 
   @override
   ConsumerState<OcrScannerScreen> createState() => _OcrScannerScreenState();
@@ -47,6 +50,12 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   String _selectedForm = 'Tablet';
   String _selectedLocation = 'Living Room Drawer';
   MatchCandidate? _selectedCandidate;
+
+  @override
+  void initState() {
+    super.initState();
+    _imagePath = widget.initialImagePath;
+  }
 
   @override
   void dispose() {
@@ -233,7 +242,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           return _buildReviewForm(result);
         },
         loading: () => const Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: EdgeInsets.all(24),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -263,7 +272,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   Widget _buildErrorState(Object err) {
     final isMissingKey = err is GeminiApiKeyMissingException;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -333,7 +342,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
 
   Widget _buildRejectedState(OcrScanResult result) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -730,9 +739,20 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _selectedForm,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Medicine Type'),
                   items: _dosageForms
-                      .map((form) => DropdownMenuItem(value: form, child: Text(form, style: const TextStyle(fontSize: 13))))
+                      .map(
+                        (form) => DropdownMenuItem(
+                          value: form,
+                          child: Text(
+                            form,
+                            style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      )
                       .toList(),
                   onChanged: (val) => setState(() => _selectedForm = val!),
                 ),
@@ -771,9 +791,20 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _selectedLocation,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Location'),
                   items: ['Living Room Drawer', 'Kitchen Stash', 'Fridge Door', 'First Aid Box']
-                      .map((loc) => DropdownMenuItem(value: loc, child: Text(loc, style: const TextStyle(fontSize: 12))))
+                      .map(
+                        (loc) => DropdownMenuItem(
+                          value: loc,
+                          child: Text(
+                            loc,
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      )
                       .toList(),
                   onChanged: (val) => setState(() => _selectedLocation = val!),
                 ),
