@@ -69,15 +69,11 @@ class _InMemoryCabinetRepository extends CabinetRepository {
   }
 
   @override
-  Future<void> advanceAntibioticDay(String scheduleId) async {
-    final sched = schedules[scheduleId];
-    if (sched == null || !sched.isAntibiotic) return;
-    final curr = sched.courseCurrentDay ?? 1;
-    final total = sched.courseTotalDays ?? curr;
-    if (curr < total) {
-      schedules[scheduleId] = sched.copyWith(courseCurrentDay: curr + 1);
-    }
-  }
+  Future<T> transaction<T>(Future<T> Function(CabinetRepository) action) => action(this);
+
+  @override
+  Future<IntakeSchedule?> getSchedule(String id) async => schedules[id];
+
 }
 
 class _FakeAdherenceCabinetNotifier extends CabinetNotifier {
@@ -97,6 +93,7 @@ class _FakeAdherenceCabinetNotifier extends CabinetNotifier {
     required IntakeSchedule schedule,
     required CabinetItem item,
   }) async {
+    repo.schedules.putIfAbsent(schedule.id, () => schedule);
     final service = DoseDepletionService(repo);
     final result = await service.markDoseTaken(schedule: schedule, item: item);
     await refresh();
@@ -133,6 +130,7 @@ void main() {
         isAntibiotic: true,
         courseTotalDays: 5,
         courseCurrentDay: 1,
+        courseStart: '2026-12-10',
       );
       repo.items[item.id] = item;
       repo.schedules[morning.id] = morning;
@@ -148,8 +146,8 @@ void main() {
       );
       expect(first.wasBlocked, isFalse);
       expect(first.remainingQuantity, equals(9.0));
-      expect(first.wasAntibioticAdvanced, isTrue);
-      expect(repo.schedules[morning.id]!.courseCurrentDay, equals(2));
+      expect(morning.dayOn(day1), 1);
+      expect(morning.dayOn(day1), 1);
 
       // Repeated tap 5 minutes later on Day 1 is blocked cleanly!
       final second = await service.markDoseTaken(
@@ -159,7 +157,7 @@ void main() {
       );
       expect(second.wasBlocked, isTrue);
       expect(second.remainingQuantity, equals(9.0)); // NOT decremented!
-      expect(repo.schedules[morning.id]!.courseCurrentDay, equals(2)); // NOT advanced!
+      expect(morning.dayOn(day1), 1); // NOT advanced!
       expect(repo.logs.length, equals(1));
 
       // Next calendar day unlocks the scheduled dose again: 9 -> 8
@@ -196,6 +194,7 @@ void main() {
         isAntibiotic: true,
         courseTotalDays: 5,
         courseCurrentDay: 1,
+        courseStart: '2026-12-10',
       );
       const pm = IntakeSchedule(
         id: 's2',
@@ -206,6 +205,7 @@ void main() {
         isAntibiotic: true,
         courseTotalDays: 5,
         courseCurrentDay: 1,
+        courseStart: '2026-12-10',
       );
       repo.items[item.id] = item;
       repo.schedules[am.id] = am;
@@ -217,7 +217,8 @@ void main() {
         item: repo.items[item.id]!,
         now: DateTime(2026, 12, 10, 8, 0),
       );
-      expect(morningRes.wasAntibioticAdvanced, isTrue);
+      expect(morningRes.wasBlocked, isFalse);
+      expect(am.dayOn(DateTime(2026,12,11)),pm.dayOn(DateTime(2026,12,11)));
 
       final nightRes = await service.markDoseTaken(
         schedule: pm,

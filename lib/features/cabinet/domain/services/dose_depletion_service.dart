@@ -25,78 +25,39 @@ class DoseDepletionService {
     final timestamp = now ?? DateTime.now();
     final todayKey = DoseLog.formatDateKey(timestamp);
 
-    final alreadyTakenToday = await _repository.hasTakenScheduleOnDate(
-      schedule.id,
-      todayKey,
-    );
-    if (alreadyTakenToday) {
-      return DoseDepletionResult(
-        cabinetItemId: item.id,
-        brandName: item.brandName,
-        previousQuantity: item.quantityRemaining,
-        remainingQuantity: item.quantityRemaining,
-        isLowStock: item.quantityRemaining <= 2.0,
-        wasAntibioticAdvanced: false,
-        wasBlocked: true,
-        blockReason:
-            'Daily prescribed dose (${schedule.timeOfDay}) is already taken today. Next dose tomorrow.',
-      );
+    return _repository.transaction((repo) async {
+    final current = await repo.getCabinetItemById(item.id);
+    final slot = await repo.getSchedule(schedule.id);
+    final stock = current?.quantityRemaining ?? 0;
+    String? reason;
+    if (slot == null || current == null || slot.cabinetItemId != item.id || slot.profileId != current.profileId || !slot.isActiveOn(timestamp)) {
+      reason = 'This dose schedule is no longer active.';
+    } else if (await repo.hasTakenScheduleOnDate(slot.id,todayKey)) {
+      reason = 'This dose is already taken today.';
+    } else if (current.isExpired) {
+      reason = 'This pack has expired.';
+    } else if (!stock.isFinite || !slot.doseAmount.isFinite || slot.doseAmount <= 0 || stock < slot.doseAmount) {
+      reason = 'Insufficient stock for a full dose.';
+    }
+    if (reason != null) {
+      return DoseDepletionResult(cabinetItemId:item.id, brandName:item.brandName,
+        previousQuantity:stock, remainingQuantity:stock,isLowStock:stock <= 2,
+        wasAntibioticAdvanced:false,wasBlocked:true,blockReason:reason);
     }
 
-    if (item.quantityRemaining <= 0) {
-      return DoseDepletionResult(
-        cabinetItemId: item.id,
-        brandName: item.brandName,
-        previousQuantity: item.quantityRemaining,
-        remainingQuantity: item.quantityRemaining,
-        isLowStock: true,
-        wasAntibioticAdvanced: false,
-        wasBlocked: true,
-        blockReason: 'No remaining ${item.brandName} stock in cabinet. Restock first.',
-      );
-    }
-
-    final actualDeducted = schedule.doseAmount > item.quantityRemaining
-        ? item.quantityRemaining
-        : schedule.doseAmount;
-
-    // Check if another slot of this antibiotic already advanced the course day today
-    final antibioticLoggedToday = schedule.isAntibiotic
-        ? await _repository.hasTakenItemOnDate(item.id, todayKey)
-        : false;
-
-    const uuid = Uuid();
-    await _repository.recordDoseLog(
-      DoseLog(
-        id: uuid.v4(),
-        scheduleId: schedule.id,
-        cabinetItemId: item.id,
-        profileId: schedule.profileId,
-        doseDate: todayKey,
-        dosesTaken: actualDeducted,
-        takenAt: timestamp,
-      ),
-    );
-
-    final updatedQuantity = await _repository.decrementStock(
-      item.id,
-      actualDeducted,
-    );
-
-    final shouldAdvanceAntibiotic = schedule.isAntibiotic && !antibioticLoggedToday;
-    if (shouldAdvanceAntibiotic) {
-      await _repository.advanceAntibioticDay(schedule.id);
-    }
-
-    final isLowStock = updatedQuantity <= 2.0;
+    await repo.recordDoseLog(DoseLog(id: const Uuid().v4(), scheduleId:slot!.id,
+      cabinetItemId:item.id,profileId:slot.profileId,doseDate:todayKey,dosesTaken:slot.doseAmount,takenAt:timestamp));
+    final updatedQuantity=await repo.decrementStock(item.id,slot.doseAmount);
+    final isLowStock=updatedQuantity<=2;
     return DoseDepletionResult(
       cabinetItemId: item.id,
       brandName: item.brandName,
-      previousQuantity: item.quantityRemaining,
+      previousQuantity: stock,
       remainingQuantity: updatedQuantity,
       isLowStock: isLowStock,
-      wasAntibioticAdvanced: shouldAdvanceAntibiotic,
+      wasAntibioticAdvanced: false,
     );
+    });
   }
 }
 

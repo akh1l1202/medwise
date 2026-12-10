@@ -26,13 +26,16 @@ class CabinetDbHelper {
     final dbDirectory = await getApplicationDocumentsDirectory();
     final dbPath = p.join(dbDirectory.path, AppConstants.userCabinetDbFileName);
 
-    return await openDatabase(
-      dbPath,
-      version: 4,
+    return openAt(databaseFactory, dbPath);
+  }
+
+  Future<Database> openAt(DatabaseFactory factory, String path) {
+    return factory.openDatabase(path, options: OpenDatabaseOptions(
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
-    );
+    ));
   }
 
   Future<void> _onConfigure(Database db) async {
@@ -54,6 +57,15 @@ class CabinetDbHelper {
     }
     if (oldVersion < 4) {
       await _createDoseLogsTable(db);
+    }
+    if (oldVersion < 5) {
+      await db.execute('ALTER TABLE intake_schedules ADD COLUMN course_start TEXT');
+      await db.execute('''
+        UPDATE intake_schedules SET course_start = COALESCE(
+          (SELECT MIN(dose_date) FROM dose_logs WHERE cabinet_item_id = intake_schedules.cabinet_item_id),
+          date('now','localtime', printf('-%d days', MAX(0, COALESCE(course_current_day,1)-1))))
+        WHERE is_antibiotic = 1
+      ''');
     }
   }
 
@@ -99,6 +111,7 @@ class CabinetDbHelper {
         is_antibiotic INTEGER DEFAULT 0,
         course_total_days INTEGER,
         course_current_day INTEGER,
+        course_start TEXT,
         FOREIGN KEY(cabinet_item_id) REFERENCES cabinet_items(id) ON DELETE CASCADE
       );
     ''');

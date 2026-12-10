@@ -12,12 +12,27 @@ final cabinetRepositoryProvider = Provider<CabinetRepository>((ref) {
 class CabinetRepository {
   final CabinetDbHelper _dbHelper;
 
-  CabinetRepository(this._dbHelper);
+  final DatabaseExecutor? _executor;
+  CabinetRepository(this._dbHelper, [this._executor]);
+  Future<DatabaseExecutor> get _database async => _executor ?? await _dbHelper.database;
+
+  Future<T> transaction<T>(Future<T> Function(CabinetRepository) action) async {
+    if (_executor != null) return action(this);
+    final db = await _dbHelper.database;
+    return db.transaction((txn) => action(CabinetRepository(_dbHelper, txn)));
+  }
+
+  Future<IntakeSchedule?> getSchedule(String id) async {
+    final db = await _database;
+    final rows = await db.query('intake_schedules', where: 'id = ?', whereArgs: [id]);
+    return rows.isEmpty ? null : IntakeSchedule.fromMap(rows.single);
+  }
+
 
   // --- Cabinet Items CRUD ---
 
   Future<List<CabinetItem>> getCabinetItems({String? profileId}) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final List<Map<String, dynamic>> results;
     if (profileId != null && profileId.isNotEmpty) {
       results = await db.query(
@@ -33,7 +48,7 @@ class CabinetRepository {
   }
 
   Future<CabinetItem?> getCabinetItemById(String id) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final results = await db.query(
       'cabinet_items',
       where: 'id = ?',
@@ -45,7 +60,7 @@ class CabinetRepository {
   }
 
   Future<List<CabinetItem>> findByActiveSalt(String activeSalt) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final results = await db.query(
       'cabinet_items',
       where: 'LOWER(active_salt) = LOWER(?)',
@@ -55,7 +70,7 @@ class CabinetRepository {
   }
 
   Future<List<CabinetItem>> searchCabinet(String query) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final pattern = '%${query.trim().toLowerCase()}%';
     final results = await db.rawQuery('''
       SELECT * FROM cabinet_items
@@ -69,16 +84,16 @@ class CabinetRepository {
   }
 
   Future<void> addCabinetItem(CabinetItem item) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.insert(
       'cabinet_items',
       item.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.abort,
     );
   }
 
   Future<void> updateCabinetItem(CabinetItem item) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.update(
       'cabinet_items',
       item.toMap(),
@@ -88,7 +103,7 @@ class CabinetRepository {
   }
 
   Future<void> deleteCabinetItem(String id) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.delete(
       'cabinet_items',
       where: 'id = ?',
@@ -98,7 +113,7 @@ class CabinetRepository {
 
   /// Mark liquid/drop opened on today's date (starts 28-day countdown)
   Future<void> markOpenedToday(String id) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.update(
       'cabinet_items',
       {
@@ -124,7 +139,7 @@ class CabinetRepository {
   // --- Intake Schedules CRUD ---
 
   Future<List<IntakeSchedule>> getSchedules({String? profileId}) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final List<Map<String, dynamic>> results;
     if (profileId != null && profileId.isNotEmpty) {
       results = await db.query(
@@ -140,16 +155,22 @@ class CabinetRepository {
   }
 
   Future<void> addSchedule(IntakeSchedule schedule) async {
-    final db = await _dbHelper.database;
-    await db.insert(
-      'intake_schedules',
-      schedule.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await transaction((repo) async {
+      final db = await repo._database;
+      var entry = schedule;
+      if (schedule.isAntibiotic && schedule.courseStart == null) {
+        final today = DateTime.now();
+        final siblings = (await repo.getSchedules(profileId: schedule.profileId)).where(
+          (s) => s.isAntibiotic && s.cabinetItemId == schedule.cabinetItemId &&
+              s.courseTotalDays == schedule.courseTotalDays && s.isActiveOn(today));
+        entry = schedule.copyWith(courseStart: siblings.firstOrNull?.courseStart ?? DoseLog.formatDateKey(today));
+      }
+      await db.insert('intake_schedules', entry.toMap());
+    });
   }
 
   Future<void> updateSchedule(IntakeSchedule schedule) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.update(
       'intake_schedules',
       schedule.toMap(),
@@ -159,7 +180,7 @@ class CabinetRepository {
   }
 
   Future<void> deleteSchedule(String id) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.delete(
       'intake_schedules',
       where: 'id = ?',
@@ -167,30 +188,10 @@ class CabinetRepository {
     );
   }
 
-  /// Increment antibiotic current day (e.g. Day 2 of 5 -> Day 3 of 5)
-  Future<void> advanceAntibioticDay(String scheduleId) async {
-    final db = await _dbHelper.database;
-    final results = await db.query(
-      'intake_schedules',
-      where: 'id = ? AND is_antibiotic = 1',
-      whereArgs: [scheduleId],
-      limit: 1,
-    );
-    if (results.isEmpty) return;
-
-    final schedule = IntakeSchedule.fromMap(results.first);
-    final currentDay = schedule.courseCurrentDay ?? 1;
-    final totalDays = schedule.courseTotalDays ?? currentDay;
-
-    if (currentDay < totalDays) {
-      await updateSchedule(schedule.copyWith(courseCurrentDay: currentDay + 1));
-    }
-  }
-
   // --- Daily Dose Logs CRUD (Daily Cap Enforcement) ---
 
   Future<List<DoseLog>> getDoseLogsForDate(String doseDate, {String? profileId}) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final List<Map<String, dynamic>> results;
     if (profileId != null && profileId.isNotEmpty) {
       results = await db.query(
@@ -211,7 +212,7 @@ class CabinetRepository {
   }
 
   Future<bool> hasTakenScheduleOnDate(String scheduleId, String doseDate) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final results = await db.query(
       'dose_logs',
       columns: ['id'],
@@ -223,7 +224,7 @@ class CabinetRepository {
   }
 
   Future<bool> hasTakenItemOnDate(String cabinetItemId, String doseDate) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     final results = await db.query(
       'dose_logs',
       columns: ['id'],
@@ -235,7 +236,7 @@ class CabinetRepository {
   }
 
   Future<void> recordDoseLog(DoseLog log) async {
-    final db = await _dbHelper.database;
+    final db = await _database;
     await db.insert(
       'dose_logs',
       log.toMap(),

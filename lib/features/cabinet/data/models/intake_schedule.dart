@@ -9,6 +9,18 @@ class IntakeSchedule {
   final int? courseTotalDays;
   final int? courseCurrentDay;
 
+  final String? courseStart;
+
+  int dayOn(DateTime date) {
+    final start = DateTime.tryParse(courseStart ?? '');
+    if (start == null) return courseCurrentDay ?? 1;
+    return DateTime.utc(date.year,date.month,date.day)
+        .difference(DateTime.utc(start.year,start.month,start.day)).inDays + 1;
+  }
+
+  bool isActiveOn(DateTime date) => !isAntibiotic ||
+      (dayOn(date) >= 1 && dayOn(date) <= (courseTotalDays ?? 1));
+
   const IntakeSchedule({
     required this.id,
     required this.cabinetItemId,
@@ -19,6 +31,7 @@ class IntakeSchedule {
     this.isAntibiotic = false,
     this.courseTotalDays,
     this.courseCurrentDay,
+    this.courseStart,
   });
 
   String get formattedDoseAmount {
@@ -29,14 +42,19 @@ class IntakeSchedule {
   }
 
   String get antibioticProgressLabel {
-    if (!isAntibiotic || courseTotalDays == null || courseCurrentDay == null) {
+    if (!isAntibiotic || courseTotalDays == null) {
       return '';
     }
-    return 'Day $courseCurrentDay of $courseTotalDays';
+    if (courseStart == null && courseCurrentDay == null) {
+      return '';
+    }
+    final currentDay = dayOn(DateTime.now()).clamp(1, courseTotalDays!);
+    return 'Day $currentDay of $courseTotalDays';
   }
 
   factory IntakeSchedule.fromMap(Map<String, dynamic> map) {
     return IntakeSchedule(
+      courseStart: map['course_start'] as String?,
       id: map['id'] as String,
       cabinetItemId: map['cabinet_item_id'] as String,
       profileId: map['profile_id'] as String,
@@ -51,6 +69,7 @@ class IntakeSchedule {
 
   Map<String, dynamic> toMap() {
     return {
+      'course_start':courseStart,
       'id': id,
       'cabinet_item_id': cabinetItemId,
       'profile_id': profileId,
@@ -73,8 +92,10 @@ class IntakeSchedule {
     bool? isAntibiotic,
     int? courseTotalDays,
     int? courseCurrentDay,
+    String? courseStart,
   }) {
     return IntakeSchedule(
+      courseStart: courseStart ?? this.courseStart,
       id: id ?? this.id,
       cabinetItemId: cabinetItemId ?? this.cabinetItemId,
       profileId: profileId ?? this.profileId,

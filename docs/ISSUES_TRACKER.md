@@ -33,7 +33,7 @@
 | **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟢 **Completed** | Clinical Safety / Interactions |
 | **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟢 **Completed** | Smart Buy / Domain Logic |
 | **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟢 **Completed** | Catalog DB / Cabinet Add |
-| **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟡 **Pending** | Adherence / DB Integrity |
+| **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟢 **Completed** | Adherence / DB Integrity |
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟡 **Pending** | State / Error Handling |
 | **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟡 **Pending** | Scanner & Ingestion |
 | **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟡 **Pending** | Alarms & Notifications |
@@ -459,6 +459,18 @@
   3. Enforced form and active-salt compatibility cleanly in [`CabinetDuplicateMatcher`](../lib/features/cabinet/domain/services/cabinet_duplicate_matcher.dart).
   4. Added tests in [`test/issue23_catalog_forms_and_bottles_test.dart`](../test/issue23_catalog_forms_and_bottles_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue23_catalog_forms_and_bottles_test.dart test/catalog_search_ranking_test.dart` passed.
+
+### Issue 24: Atomic Dose Logging Transactions, Expiry/Shortage Blocking & Shared Antibiotic Course
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. `DoseDepletionService.markDoseTaken` inserted `dose_logs` and decremented `cabinet_items` outside a shared SQLite transaction, leaving logs committed if stock updates failed, and allowed logging partial/expired doses.
+  2. Multi-slot antibiotics tracked independent `course_current_day` counters that drifted between AM and PM slots without a shared `course_start` date or course end cutoff.
+* **Changes Made:**
+  1. Added transactional executor delegation (`CabinetRepository.transaction`), `getSchedule`, `ConflictAlgorithm.abort`, and shared antibiotic `course_start` resolution in [`cabinet_repository.dart`](../lib/features/cabinet/data/repositories/cabinet_repository.dart).
+  2. Upgraded `medwise_user.db` to v5 in [`cabinet_db_helper.dart`](../lib/core/database/cabinet_db_helper.dart) adding `course_start` (with migration backfill for existing antibiotic schedules).
+  3. Updated [`IntakeSchedule`](../lib/features/cabinet/data/models/intake_schedule.dart) (`courseStart`, `dayOn`, `isActiveOn`) and [`DoseDepletionService`](../lib/features/cabinet/domain/services/dose_depletion_service.dart) to run inside a single transaction, reject expired/inactive/short-stock doses, and protect concurrent taps.
+  4. Added tests in [`test/issue18_dose_adherence_cap_test.dart`](../test/issue18_dose_adherence_cap_test.dart) and [`test/issue24_atomic_dose_and_antibiotic_test.dart`](../test/issue24_atomic_dose_and_antibiotic_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue18_dose_adherence_cap_test.dart test/issue24_atomic_dose_and_antibiotic_test.dart` passed.
 
 ---
 
