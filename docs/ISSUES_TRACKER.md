@@ -32,7 +32,7 @@
 | **20** | Fix profile edits triggering cascading SQLite deletes on cabinet items, schedules & dose logs | 🟢 **Completed** | Database / Data Integrity |
 | **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟢 **Completed** | Clinical Safety / Interactions |
 | **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟢 **Completed** | Smart Buy / Domain Logic |
-| **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟡 **Pending** | Catalog DB / Cabinet Add |
+| **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟢 **Completed** | Catalog DB / Cabinet Add |
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟡 **Pending** | Adherence / DB Integrity |
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟡 **Pending** | State / Error Handling |
 | **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟡 **Pending** | Scanner & Ingestion |
@@ -446,6 +446,19 @@
   1. Updated [`salt_equivalence_service.dart`](../lib/features/chemist_counter/domain/services/salt_equivalence_service.dart) to track mutable unallocated units per pack across all cart lines, sum compatible lots, normalize salt spelling variants (`amoxycillin`/`amoxicillin`), and enforce known matching strength and dosage form.
   2. Added [`test/issue22_smart_buy_allocation_test.dart`](../test/issue22_smart_buy_allocation_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue22_smart_buy_allocation_test.dart` passed.
+
+### Issue 23: Fix Catalog Dosage Forms, Liquid Bottle Quantities & Form-Aware Matcher
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. `parse_form` in [`tool/build_full_database.py`](../tool/build_full_database.py) matched broad substrings across combined name/pack text (`Betabrim Eye Drop` classified as `Tablet`), while liquids like `Livogen Tonic` stored milliliter volumes (`200`) as `pack_quantity`.
+  2. [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) lacked `'Drops'` and `'Injection'` in `_forms` (coercing them to `'Tablet'`) and filled liquid `packQuantity` directly into the quantity input.
+  3. [`CabinetDuplicateMatcher`](../lib/features/cabinet/domain/services/cabinet_duplicate_matcher.dart) ignored dosage form when matching existing cabinet items.
+* **Changes Made:**
+  1. Fixed word-boundary form parsing and non-solid `pack_quantity = 1` clamping in [`tool/build_full_database.py`](../tool/build_full_database.py), regenerated [`assets/database/indian_medicines.db`](../assets/database/indian_medicines.db) (`PRAGMA user_version = 2`), and bumped copy path in [`bundled_db_helper.dart`](../lib/core/database/bundled_db_helper.dart).
+  2. Added `'Drops'` and `'Injection'` options to [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) and defaulted non-oral quantities to `1`.
+  3. Enforced form and active-salt compatibility cleanly in [`CabinetDuplicateMatcher`](../lib/features/cabinet/domain/services/cabinet_duplicate_matcher.dart).
+  4. Added tests in [`test/issue23_catalog_forms_and_bottles_test.dart`](../test/issue23_catalog_forms_and_bottles_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue23_catalog_forms_and_bottles_test.dart test/catalog_search_ranking_test.dart` passed.
 
 ---
 

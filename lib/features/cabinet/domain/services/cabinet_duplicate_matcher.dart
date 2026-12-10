@@ -42,6 +42,7 @@ class CabinetDuplicateMatcher {
     required String brandName,
     required String activeSalt,
     required String strength,
+    String? form,
     required List<CabinetItem> cabinetItems,
   }) {
     final cleanBrand = brandName.trim();
@@ -59,6 +60,14 @@ class CabinetDuplicateMatcher {
 
     for (final item in cabinetItems) {
       if (item.isExpired) continue;
+      if (form != null && _normalizeForm(item.form) != _normalizeForm(form)) {
+        continue;
+      }
+      if (cleanSalt.isNotEmpty &&
+          item.activeSalt.isNotEmpty &&
+          _normalizeSalt(cleanSalt) != _normalizeSalt(item.activeSalt)) {
+        continue;
+      }
 
       final itemStrengthNorm = _normalizeCompact(item.strength);
       final strengthCompatible = inputStrengthNorm.isEmpty ||
@@ -115,6 +124,20 @@ class CabinetDuplicateMatcher {
 
   static String _normalizeCompact(String input) {
     return input.toLowerCase().replaceAll(RegExp(r'\s+'), '').trim();
+  }
+
+  static String _normalizeSalt(String input) {
+    return _normalizeCompact(input)
+        .replaceAll('amoxycillin', 'amoxicillin')
+        .replaceAll('acetaminophen', 'paracetamol');
+  }
+
+  static String _normalizeForm(String input) {
+    var clean = _normalizeCompact(input);
+    if (clean.endsWith('s') && clean.length > 3) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    return clean;
   }
 
   static String _normalizeBrandBase(String input) {

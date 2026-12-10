@@ -37,7 +37,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     'Tablet',
     'Capsule',
     'Syrup',
-    'Ophthalmic Drop',
+    'Ophthalmic Drop', 'Drops', 'Injection',
     'Ointment',
     'Inhaler',
     'Nasal Spray',
@@ -90,7 +90,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       _activeSaltController.text = record.activeSalt;
       _strengthController.text = record.strength;
       _selectedForm = _forms.contains(record.dosageForm) ? record.dosageForm : 'Tablet';
-      _quantityController.text = record.packQuantity.toString();
+      _quantityController.text = Formatters.isOralSolidForm(record.dosageForm) ? record.packQuantity.toString() : "1";
       _selectedPackQuantity = record.packQuantity;
       _autocompleteSuggestions = [];
       _searchController.clear();
@@ -144,7 +144,12 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       createdAt: DateTime.now(),
     );
 
-    await ref.read(cabinetNotifierProvider.notifier).addItem(newItem);
+    try {
+      await ref.read(cabinetNotifierProvider.notifier).addItem(newItem);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save the medicine. Please retry.')));
+      return;
+    }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -161,6 +166,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   Widget build(BuildContext context) {
     final cabinetItems = ref.watch(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[];
     final existingMatch = CabinetDuplicateMatcher.findBestMatch(
+        form: _selectedForm,
       brandName: _brandNameController.text,
       activeSalt: _activeSaltController.text,
       strength: _strengthController.text,

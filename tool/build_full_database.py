@@ -65,21 +65,17 @@ def parse_composition(c1, c2):
     return salt_str or "Allopathic Formulation", strength_str
 
 def parse_form(name, pack):
-    combo = f"{name} {pack}".lower()
-    if 'tablet' in combo or 'tab' in combo:
-        return 'Tablet'
-    elif 'capsule' in combo or 'cap' in combo:
-        return 'Capsule'
-    elif 'syrup' in combo or 'suspension' in combo or 'syp' in combo or 'liquid' in combo or 'susp' in combo:
-        return 'Syrup'
-    elif 'injection' in combo or 'inj' in combo or 'vial' in combo:
-        return 'Injection'
-    elif 'eye drop' in combo or 'ear drop' in combo or 'drops' in combo or 'drop' in combo:
-        return 'Drops'
-    elif 'cream' in combo or 'gel' in combo or 'ointment' in combo or 'oint' in combo:
-        return 'Ointment'
-    elif 'inhaler' in combo or 'respule' in combo or 'rotacap' in combo or 'spray' in combo:
-        return 'Inhaler'
+    patterns = [
+        ('Drops', r'\bdrops?\b'), ('Injection', r'\b(injection|inj|vials?|ampoules?)\b'),
+        ('Inhaler', r'\b(inhalers?|respules?|rotacaps?|sprays?)\b'),
+        ('Ointment', r'\b(cream|gel|ointment)\b'),
+        ('Syrup', r'\b(syrup|suspension|syp|liquid|susp|tonic)\b'),
+        ('Capsule', r'\b(capsules?|caps?)\b'), ('Tablet', r'\b(tablets?|tabs?)\b'),
+    ]
+    for label in (name.lower(), pack.lower()):
+        for form, pattern in patterns:
+            if re.search(pattern, label):
+                return form
     return 'Tablet'
 
 def parse_pack_qty(label):
@@ -167,7 +163,7 @@ with open(csv_path, 'r', encoding='utf-8', errors='ignore') as f:
             
         pack = row.get('pack_size_label', '').strip()
         form = parse_form(name, pack)
-        pack_qty = parse_pack_qty(pack)
+        pack_qty = max(1, parse_pack_qty(pack)) if form in ('Tablet', 'Capsule') else 1
         
         count += 1
         batch.append((count, name, salt, strength, form, pack_qty))
@@ -186,7 +182,7 @@ print(f"Injecting {len(CURATED_OTC_MEDICINES)} curated Indian OTC & household st
 otc_batch = []
 for item in CURATED_OTC_MEDICINES:
     count += 1
-    otc_batch.append((count, item[0], item[1], item[2], item[3], item[4]))
+    otc_batch.append((count, *item[:4], item[4] if item[3] in ('Tablet', 'Capsule') else 1))
 cur.executemany('INSERT INTO medicines VALUES (?,?,?,?,?,?)', otc_batch)
 
 print(f"Total inserted medicines: {count}. Building indexes...")
@@ -199,6 +195,7 @@ cur.execute('''
     SELECT id, brand_name, active_salt FROM medicines
 ''')
 
+cur.execute('PRAGMA user_version=2')
 conn.commit()
 conn.close()
 
@@ -207,8 +204,6 @@ size_mb = os.path.getsize(temp_db) / (1024 * 1024)
 print(f"Finished building refined database in {t1 - t0:.2f} seconds. File size: {size_mb:.2f} MB")
 
 # Replace target DB
-if os.path.exists(out_db):
-    os.remove(out_db)
-os.rename(temp_db, out_db)
+os.replace(temp_db, out_db)
 
 print(f"Successfully generated {out_db} with {count} Indian medicines!")

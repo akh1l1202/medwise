@@ -26,7 +26,7 @@ class BundledDbHelper {
     }
 
     final dbDirectory = await getApplicationDocumentsDirectory();
-    final dbPath = p.join(dbDirectory.path, AppConstants.bundledDbFileName);
+    final dbPath = p.join(dbDirectory.path, 'v2_${AppConstants.bundledDbFileName}');
     final dbFile = File(dbPath);
 
     // Copy bundled database from assets if not present or if asset has been updated
