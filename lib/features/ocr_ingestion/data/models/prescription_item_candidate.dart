@@ -11,6 +11,11 @@ class PrescriptionItemCandidate {
   final String? whenTiming; // e.g. "Morning & Night", "Breakfast & Dinner"
   final String? mealTiming; // e.g. "After Food", "Before Food", "At Bedtime"
   final int? days; // e.g. 5, 7, 10, 14, 30
+  final String? expiryDate; // e.g. "08/2027" when visible on packaging
+  final String? batchNumber;
+  final int? packQuantity;
+  final bool isCatalogVerified;
+  final List<MatchCandidate> alternateMatches;
   bool isSelected;
 
   PrescriptionItemCandidate({
@@ -23,6 +28,11 @@ class PrescriptionItemCandidate {
     this.whenTiming,
     this.mealTiming,
     this.days,
+    this.expiryDate,
+    this.batchNumber,
+    this.packQuantity,
+    this.isCatalogVerified = false,
+    this.alternateMatches = const [],
     this.isSelected = true,
   });
 
@@ -39,6 +49,11 @@ class PrescriptionItemCandidate {
     String? whenTiming,
     String? mealTiming,
     int? days,
+    String? expiryDate,
+    String? batchNumber,
+    int? packQuantity,
+    bool? isCatalogVerified,
+    List<MatchCandidate>? alternateMatches,
     bool? isSelected,
   }) {
     return PrescriptionItemCandidate(
@@ -51,6 +66,11 @@ class PrescriptionItemCandidate {
       whenTiming: whenTiming ?? this.whenTiming,
       mealTiming: mealTiming ?? this.mealTiming,
       days: days ?? this.days,
+      expiryDate: expiryDate ?? this.expiryDate,
+      batchNumber: batchNumber ?? this.batchNumber,
+      packQuantity: packQuantity ?? this.packQuantity,
+      isCatalogVerified: isCatalogVerified ?? this.isCatalogVerified,
+      alternateMatches: alternateMatches ?? this.alternateMatches,
       isSelected: isSelected ?? this.isSelected,
     );
   }

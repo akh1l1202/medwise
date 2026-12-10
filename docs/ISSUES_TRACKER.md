@@ -21,8 +21,14 @@
 | **9** | Add anti-clockwise 90° rotation and style both rotate buttons in Deep Teal on free perspective crop screen | 🟢 **Completed** | Feature / Crop UX |
 | **10** | Enhanced prescription intake parsing (number of days, dosage frequency `1-0-1`, `101`, `111`, `001`, timing before/after meals) | 🟢 **Completed** | Domain Logic / NLP Parser |
 | **11** | Feasibility analysis & architecture report for Google AI / Gemini Vision API hybrid OCR fallback | 🟢 **Completed** | Architectural Report / AI Integration |
-| **12** | Audit and improve medicine blister strip packaging OCR & expiry matching against cabinet inventory | ⚪ Pending User Gate | ML Kit OCR / Packaging Scanner |
-| **13** | Audit and fix remaining screen pixel overflows across all tabs & views with comprehensive audit tally | ⚪ Pending User Gate | Responsive Polish / Screen Audit |
+| **12** | Remove "2AM Quick Finder" (`EmergencySearchDialog`) feature across Cabinet UI, repository & tests | 🟢 **Completed** | UI Cleanup / Feature Removal |
+| **13** | Remove all user-facing Gemini/AI branding, trust badge, and API key override dialog/UI | 🟢 **Completed** | UI Copy & De-branding |
+| **14** | Fix catalog search ranking so exact & prefix brand matches (e.g. `Dolo`) rank before substring matches (`Aeldolo`) | 🟡 **Pending** | Search / SQLite FTS5 Ranking |
+| **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟡 **Pending** | Responsive UI / Overflow Fixes |
+| **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟡 **Pending** | Prescription Sync / Domain Logic |
+| **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟡 **Pending** | Cabinet UX / Duplicate Prevention |
+| **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟡 **Pending** | Clinical Safety / Adherence |
+| **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟡 **Pending** | Notifications / Alarms & UX |
 
 ---
 
@@ -301,6 +307,73 @@
 * **Resolution & Testing Status:**
   - Master architectural document compiled and verified at [`docs/GEMINI_VISION_HYBRID_OCR_FEASIBILITY.md`](./GEMINI_VISION_HYBRID_OCR_FEASIBILITY.md).
   - Issue tracker updated. Fully resolved.
+
+---
+
+## 📋 Upcoming Sprint Backlog (Pending Review & One-by-One Execution)
+
+> *(Note: Earlier placeholder items 12–13 from the ML Kit phase were superseded by the Gemini Vision migration and expanded into the concrete user-verified issues 12–19 below.)*
+
+### Issue 12: Remove "2AM Quick Finder" (`EmergencySearchDialog`) Feature
+* **Status:** 🟢 **Completed & Committed (`3cecfee`)**
+* **Root cause:** The Cabinet toolbar still opened the retired symptom finder.
+* **Changes:** Removed its toolbar button, dialog launcher, and dialog. Medicine cards still open the existing detail sheet.
+* **Redundant code removed:** Deleted the dialog widget tests, unused catalog search wrapper, and repository symptom lookup.
+* **Verification:** Dart analysis passed. All 25 remaining tests passed; committed as `3cecfee`.
+
+### Issue 13: Remove All Gemini/AI User-Facing References, Trust Badge & Key Override UI
+* **Status:** 🟢 **Completed & Committed**
+* **Root Cause:** User-facing scanner UI exposed internal implementation details (`Gemini Vision AI` trust chip, `AI Strip & Box Scanner`, `Gemini Vision Result`, `AI Extracted • Manual Check`, `Icons.auto_awesome`, and API key configuration dialogs/key icons in AppBar & error views).
+* **Changes Made:**
+  1. Removed the `Gemini Vision AI` trust chip on [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart), retaining strictly **`Crop First`** and **`246k Salt Verify`**.
+  2. Neutralized all user-facing strings across [`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart), [`prescription_scan_modal.dart`](../lib/features/chemist_counter/presentation/widgets/prescription_scan_modal.dart), and [`prescription_crop_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/prescription_crop_screen.dart) (`"Strip & Box Scanner"`, `"Reading the packaging..."`, `"Reading the prescription..."`, `"Scan Result"`, `"Review manually"`, and replaced `Icons.auto_awesome` with standard scanner/crop icons).
+  3. Removed the API key override UI (`Icons.vpn_key_outlined` actions, `"Configure API Key"` buttons, deleted `gemini_api_key_dialog.dart`, removed SQLite key override from [`gemini_config_service.dart`](../lib/core/config/gemini_config_service.dart), and dropped unused `app_settings` table creation from [`cabinet_db_helper.dart`](../lib/core/database/cabinet_db_helper.dart)).
+  4. Consolidated duplicate `PrescriptionCropScreen` navigation builders into `_openCropper` helpers in both scanners.
+  5. Expanded [`chemist_counter_overflow_test.dart`](../test/chemist_counter_overflow_test.dart) to assert that neither `PrescriptionScanModal` nor `OcrScannerScreen` exposes `'Gemini'`, `'AI'`, `'Gemini Vision AI'`, `Icons.vpn_key_outlined`, or `Icons.auto_awesome`, while verifying `'Crop First'` and `'246k Salt Verify'` remain present.
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 26 tests passed**).
+
+### Issue 14: Fix Catalog Search Ranking (Exact & Prefix Brand Matches First)
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - Fix [`medicine_catalog_repository.dart`](../lib/features/medicine_catalog/data/repositories/medicine_catalog_repository.dart) `searchMedicines` so exact matches and prefix brand matches (e.g. `Dolo 650` when searching `dolo`) rank at the top instead of substring/arbitrary matches like `Aeldolo 650` and `Aldoloc 20mg`.
+  - Applies uniformly across Chemist Counter Smart Buy, Add to Cabinet, and Prescription Manual Search.
+
+### Issue 15: Fix Pixel Overflows & Clipped Text (Cabinet Overview, Add to Cabinet, Strip & Box Scanner)
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - **Cabinet Overview ([`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart)):** Redesign `_buildMicroDashboard` / `_buildMetricTile` so all metric labels (`Total Items`, `Low Stock`, `Expired / Alert`) display completely without ellipsis clipping on compact viewports.
+  - **Add to Cabinet ([`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart)):** Fix the 16px right-edge `RenderFlex` overflow (caused by unconstrained `DropdownButtonFormField` lacking `isExpanded: true` and narrow form rows).
+  - **Strip & Box Scanner ([`ocr_scanner_screen.dart`](../lib/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart)):** Fix `RenderFlex` pixel overflows in the scanner prompt, header, and review form (`isExpanded: true` on dropdowns, responsive button/chip wrapping).
+  - Add compact viewport (`360x640`) widget overflow tests covering all three screens.
+
+### Issue 16: Optional Expiry Prompt on Prescription Import, `N tabs × M strips` Display, & SOS 1-Strip Default
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - Stop hardcoding fake expiry (`'12/2027'`) in [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) when importing/buying scanned prescription medicines; prompt the user to optionally enter an expiry date (`MM/YYYY`) or leave it unmarked (`'Unspecified'`).
+  - Display tablet counts clearly with strip breakdown (e.g., `15 tabs (in 1 strip) × 2 strips = 30 tabs`) using catalog `packQuantity`.
+  - Default `SOS` / `PRN` prescribed medicines to **1 full strip** (`packQuantity`, e.g., 10 or 15 tablets) instead of 1 single tablet.
+
+### Issue 17: Existing Cabinet Medicine Detection & Top-Up Quantity Flow When Adding
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - In [`add_medicine_screen.dart`](../lib/features/cabinet/presentation/screens/add_medicine_screen.dart) (and scanner save flow), automatically compare the selected/typed medicine against existing cabinet inventory (matching brand or active salt + strength).
+  - If a match exists, show a prominent interactive card: `"Already Present in your Cabinet: <Brand Name>"`.
+  - Tapping it displays the current available quantity in the cabinet and allows the user to enter additional units bought to increment and update the existing medicine's quantity in place.
+
+### Issue 18: Enforce Prescribed Daily Dose Limits on Dose Adherence
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - Prevent users from tapping **"Taken"** repeatedly in a single sitting to consume an entire strip.
+  - Persist daily intake completion logs (`dose_logs` table in `medwise_user.db` tracking date & completed doses per schedule) and enforce daily caps according to the prescribed schedule (e.g., once a scheduled slot is taken for today, show `"Taken Today ✓"` and block exceeding the prescribed dose).
+
+### Issue 19: Custom Time Picker, Exact Alarm Behavior, & Grouped Escalating Missed-Dose Follow-Ups
+* **Status:** 🟡 **Pending**
+* **Scope:**
+  - Replace fixed time-of-day dropdown options in [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) with Flutter's `showTimePicker` so users can choose any custom time.
+  - Ensure true exact alarm scheduling via [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart) (Android `SCHEDULE_EXACT_ALARM`, `POST_NOTIFICATIONS` runtime permission prompt, alarm-stream/high-priority sound & vibration).
+  - Implement escalating missed-dose notifications if a dose is not marked **Taken**:
+    - Fire reminders at **+1 hour**, **+2 hours**, **+3 hours** after the scheduled dose time, and a final reminder at **11:00 PM** asking *"Did you miss your medicine or did you forget to mark it?"*
+    - **Group multiple un-marked medicines** due/missed in the same window into a single consolidated notification instead of sending separate notifications per medicine, and automatically cancel/reschedule follow-ups when marked **Taken**.
 
 ---
 

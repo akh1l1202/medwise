@@ -14,17 +14,27 @@ enum _ActiveCorner {
   none,
 }
 
-/// A flexible perspective prescription cropping screen that allows users
+/// A flexible perspective cropping screen that allows users
 /// to freely position 4 independent corners to form any quadrilateral
 /// (trapezoid, tilted rectangle, or arbitrary non-parallel polygon).
-/// Automatically rectifies perspective distortion so that ML Kit OCR reads
-/// horizontal, crystal-clear text lines with maximum confidence.
+/// Automatically rectifies perspective distortion before analyzing the
+/// cropped area for medicine extraction.
 class PrescriptionCropScreen extends ConsumerStatefulWidget {
   final String imagePath;
+  final String title;
+  final String subtitle;
+  final String tipText;
+  final String fullPageLabel;
+  final String cropActionLabel;
 
   const PrescriptionCropScreen({
     super.key,
     required this.imagePath,
+    this.title = 'Free Perspective Crop',
+    this.subtitle = 'Drag any corner to frame medicines clearly',
+    this.tipText = 'Drag all 4 corners to frame the medicine list or strip details for accurate extraction.',
+    this.fullPageLabel = 'Use Full Photo',
+    this.cropActionLabel = 'Analyze Cropped Area',
   });
 
   @override
@@ -309,18 +319,18 @@ class _PrescriptionCropScreenState extends ConsumerState<PrescriptionCropScreen>
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: AppColors.textPrimary),
           onPressed: () => Navigator.of(context).pop(null),
         ),
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Free Perspective Crop',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              widget.title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),
             Text(
-              'Drag any corner to match prescription angle',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              widget.subtitle,
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),
@@ -351,14 +361,14 @@ class _PrescriptionCropScreenState extends ConsumerState<PrescriptionCropScreen>
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.primaryLight.withValues(alpha: 0.35)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.crop_rotate_rounded, color: AppColors.primary, size: 20),
-                  SizedBox(width: 10),
+                  const Icon(Icons.crop_rotate_rounded, color: AppColors.primary, size: 20),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Drag all 4 corners freely to match the angle of the slip. Perspective is automatically straightened for >95% OCR accuracy.',
-                      style: TextStyle(
+                      widget.tipText,
+                      style: const TextStyle(
                         color: AppColors.primaryDark,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -527,7 +537,7 @@ class _PrescriptionCropScreenState extends ConsumerState<PrescriptionCropScreen>
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       onPressed: _isProcessing || _isLoading ? null : _scanFullPage,
-                      child: const Text('Scan Full Slip', style: TextStyle(fontWeight: FontWeight.w600)),
+                      child: Text(widget.fullPageLabel, style: const TextStyle(fontWeight: FontWeight.w600)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -542,10 +552,10 @@ class _PrescriptionCropScreenState extends ConsumerState<PrescriptionCropScreen>
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         elevation: 0,
                       ),
-                      icon: const Icon(Icons.crop_rotate_rounded, size: 20),
-                      label: const Text(
-                        'Scan Cropped Area',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      icon: const Icon(Icons.crop_rotate_rounded, size: 18),
+                      label: Text(
+                        widget.cropActionLabel,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                       onPressed: _isProcessing || _isLoading ? null : _scanCroppedArea,
                     ),

@@ -86,6 +86,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       _activeSaltController.text = record.activeSalt;
       _strengthController.text = record.strength;
       _selectedForm = _forms.contains(record.dosageForm) ? record.dosageForm : 'Tablet';
+      _quantityController.text = record.packQuantity.toString();
       _autocompleteSuggestions = [];
       _searchController.clear();
     });

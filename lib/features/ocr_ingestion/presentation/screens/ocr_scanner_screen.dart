@@ -7,10 +7,12 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/confidence_badge_utils.dart';
 import '../../../cabinet/data/models/cabinet_item.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
+import '../../../chemist_counter/presentation/widgets/prescription_scan_modal.dart';
 import '../../data/models/match_candidate.dart';
 import '../../data/models/ocr_scan_result.dart';
+import '../../domain/services/gemini_vision_scanner_service.dart';
 import '../controllers/ocr_review_controller.dart';
-import '../../../chemist_counter/presentation/widgets/prescription_scan_modal.dart';
+import 'prescription_crop_screen.dart';
 
 class OcrScannerScreen extends ConsumerStatefulWidget {
   const OcrScannerScreen({super.key});
@@ -22,6 +24,7 @@ class OcrScannerScreen extends ConsumerStatefulWidget {
 class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   final ImagePicker _picker = ImagePicker();
   String? _imagePath;
+  String? _rawCapturedImagePath;
 
   // Review Form Controllers
   final _brandController = TextEditingController();
@@ -30,9 +33,19 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
   final _expiryController = TextEditingController();
   final _batchController = TextEditingController();
   final _quantityController = TextEditingController(text: '10');
+
+  static const List<String> _dosageForms = [
+    'Tablet',
+    'Capsule',
+    'Syrup',
+    'Injection',
+    'Drops',
+    'Ointment',
+    'Inhaler',
+  ];
+
   String _selectedForm = 'Tablet';
   String _selectedLocation = 'Living Room Drawer';
-
   MatchCandidate? _selectedCandidate;
 
   @override
@@ -46,42 +59,88 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     super.dispose();
   }
 
+  Future<String?> _openCropper(String imagePath) {
+    return Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (context) => PrescriptionCropScreen(
+          imagePath: imagePath,
+          title: 'Crop Medicine Strip / Box',
+          subtitle: 'Frame brand name, salt, strength & expiry',
+          tipText:
+              'Drag the 4 corners around the printed medicine name, composition, and expiry date.',
+          fullPageLabel: 'Full Photo',
+          cropActionLabel: 'Analyze Crop',
+        ),
+      ),
+    );
+  }
+
   Future<void> _captureImage(ImageSource source) async {
     try {
       final XFile? file = await _picker.pickImage(source: source);
       if (file == null) return;
 
-      setState(() {
-        _imagePath = file.path;
-      });
+      _rawCapturedImagePath = file.path;
 
-      await ref.read(ocrReviewStateProvider.notifier).scanImage(file.path);
+      if (!mounted) return;
+      final String? croppedPath = await _openCropper(file.path);
 
-      final state = ref.read(ocrReviewStateProvider);
-      final result = state.valueOrNull;
-      if (result != null) {
-        _populateFieldsFromScan(result);
-      }
+      if (croppedPath == null) return;
+      await _analyzeCroppedImage(croppedPath);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to process image: $e')),
+          SnackBar(content: Text('Failed to capture image: $e')),
         );
       }
     }
   }
 
+  Future<void> _reCropImage() async {
+    final sourcePath = _rawCapturedImagePath ?? _imagePath;
+    if (sourcePath == null) return;
+
+    final String? croppedPath = await _openCropper(sourcePath);
+
+    if (croppedPath != null) {
+      await _analyzeCroppedImage(croppedPath);
+    }
+  }
+
+  Future<void> _analyzeCroppedImage(String croppedPath) async {
+    setState(() {
+      _imagePath = croppedPath;
+    });
+
+    await ref.read(ocrReviewStateProvider.notifier).scanImage(croppedPath);
+
+    final state = ref.read(ocrReviewStateProvider);
+    final result = state.valueOrNull;
+    if (result != null && !result.isRejected) {
+      _populateFieldsFromScan(result);
+    }
+  }
+
   void _populateFieldsFromScan(OcrScanResult result) {
     if (result.bestMatch != null) {
-      _applyCandidate(result.bestMatch!);
-    } else if (result.rawExtractedLines.isNotEmpty) {
-      _brandController.text = result.rawExtractedLines.first;
+      _applyCandidate(result.bestMatch!, packQtyOverride: result.detectedPackQuantity);
+    } else if (result.extractedItems.isNotEmpty) {
+      final item = result.extractedItems.first;
+      setState(() {
+        _brandController.text = item.matchedRecord.brandName;
+        _saltController.text = item.matchedRecord.activeSalt;
+        _strengthController.text = item.matchedRecord.strength;
+        _selectedForm = _dosageForms.contains(item.matchedRecord.dosageForm)
+            ? item.matchedRecord.dosageForm
+            : 'Tablet';
+        _quantityController.text = item.quantity.toString();
+      });
     }
 
     if (result.detectedExpiryDate != null) {
       _expiryController.text = result.detectedExpiryDate!;
     } else {
-      _expiryController.clear(); // Never insert fake dates
+      _expiryController.clear();
     }
 
     if (result.detectedBatchNumber != null) {
@@ -91,13 +150,16 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     }
   }
 
-  void _applyCandidate(MatchCandidate candidate) {
+  void _applyCandidate(MatchCandidate candidate, {int? packQtyOverride}) {
+    final med = candidate.matchedRecord;
+    final qty = packQtyOverride ?? med.packQuantity;
     setState(() {
       _selectedCandidate = candidate;
-      _brandController.text = candidate.matchedRecord.brandName;
-      _saltController.text = candidate.matchedRecord.activeSalt;
-      _strengthController.text = candidate.matchedRecord.strength;
-      _selectedForm = candidate.matchedRecord.dosageForm;
+      _brandController.text = med.brandName;
+      _saltController.text = med.activeSalt;
+      _strengthController.text = med.strength;
+      _selectedForm = _dosageForms.contains(med.dosageForm) ? med.dosageForm : 'Tablet';
+      _quantityController.text = qty.toString();
     });
   }
 
@@ -113,11 +175,15 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     final item = CabinetItem(
       id: uuid.v4(),
       brandName: _brandController.text.trim(),
-      activeSalt: _saltController.text.trim().isEmpty ? 'General Formulation' : _saltController.text.trim(),
+      activeSalt: _saltController.text.trim().isEmpty
+          ? 'General Formulation'
+          : _saltController.text.trim(),
       strength: _strengthController.text.trim(),
       form: _selectedForm,
       quantityRemaining: double.tryParse(_quantityController.text) ?? 10.0,
-      printedExpiry: _expiryController.text.trim().isEmpty ? 'Unspecified' : _expiryController.text.trim(),
+      printedExpiry: _expiryController.text.trim().isEmpty
+          ? 'Unspecified'
+          : _expiryController.text.trim(),
       storageLocation: _selectedLocation,
       profileId: 'profile-primary-self',
       createdAt: DateTime.now(),
@@ -128,11 +194,14 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
     ref.read(ocrReviewStateProvider.notifier).reset();
     setState(() {
       _imagePath = null;
+      _rawCapturedImagePath = null;
       _selectedCandidate = null;
       _brandController.clear();
       _saltController.clear();
       _strengthController.clear();
       _expiryController.clear();
+      _batchController.clear();
+      _quantityController.text = '10';
     });
 
     if (mounted) {
@@ -151,35 +220,171 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Strip & Box OCR Scanner'),
+        title: const Text('Strip & Box Scanner'),
       ),
       body: ocrState.when(
         data: (result) {
           if (_imagePath == null || result == null) {
             return _buildScannerPrompt();
           }
+          if (result.isRejected) {
+            return _buildRejectedState(result);
+          }
           return _buildReviewForm(result);
         },
         loading: () => const Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text(
-                'Running ML Kit on-device text recognition...',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Calculating Dice\'s coefficient fuzzy similarity against Indian database',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-              ),
-            ],
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text(
+                  'Reading the packaging...',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Extracting brand, active salts, potency, expiry & cross-checking 246k catalog',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
           ),
         ),
-        error: (err, _) => Center(
-          child: Text('Error: $err'),
+        error: (err, _) => _buildErrorState(err),
+      ),
+    );
+  }
+
+  Widget _buildErrorState(Object err) {
+    final isMissingKey = err is GeminiApiKeyMissingException;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppColors.dangerSurface,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.dangerBorder),
+              ),
+              child: Icon(
+                Icons.cloud_off_rounded,
+                size: 40,
+                color: AppColors.danger,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Could Not Scan Image',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              isMissingKey ? 'Scanning is unavailable. Add the medicine manually.' : 'Check your connection and try again.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                  onPressed: () async {
+                    if (_imagePath != null) {
+                      await _analyzeCroppedImage(_imagePath!);
+                    }
+                  },
+                ),
+                if (_rawCapturedImagePath != null)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.crop),
+                    label: const Text('Re-crop'),
+                    onPressed: _reCropImage,
+                  ),
+                TextButton(
+                  onPressed: () {
+                    ref.read(ocrReviewStateProvider.notifier).reset();
+                    setState(() {
+                      _imagePath = null;
+                      _rawCapturedImagePath = null;
+                    });
+                  },
+                  child: const Text('New Photo'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRejectedState(OcrScanResult result) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.dangerSurface,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.dangerBorder, width: 2),
+              ),
+              child: const Icon(Icons.no_photography_outlined, size: 44, color: AppColors.danger),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Non-Medical Image Detected',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.danger),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              result.rejectionReason ??
+                  'The cropped photo does not show medicine packaging or a prescription.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 22),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                if (_rawCapturedImagePath != null)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.crop),
+                    label: const Text('Re-crop Medicine Area'),
+                    onPressed: _reCropImage,
+                  ),
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('New Photo'),
+                  onPressed: () {
+                    ref.read(ocrReviewStateProvider.notifier).reset();
+                    setState(() {
+                      _imagePath = null;
+                      _rawCapturedImagePath = null;
+                    });
+                  },
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -214,7 +419,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
             ),
             const SizedBox(height: 24),
             const Text(
-              'Capture Medicine Blister or Box',
+              'Scan Medicine Strip or Box',
               style: TextStyle(
                 fontSize: 19,
                 fontWeight: FontWeight.w800,
@@ -225,20 +430,18 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Google ML Kit OCR processes packaging on-device. Fuzzy string matching resolves brand names with mathematical confidence scoring.',
+              'Crop the label or foil to read the medicine details. Review the result before adding it to your cabinet.',
               style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
-            // Privacy & Architecture Trust Badges
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                _buildTrustChip(Icons.lock_outline_rounded, '100% Offline'),
-                const SizedBox(width: 8),
-                _buildTrustChip(Icons.bolt_rounded, 'Fuzzy Dice Match'),
-                const SizedBox(width: 8),
-                _buildTrustChip(Icons.verified_user_outlined, 'Zero Cloud Leak'),
+                _buildTrustChip(Icons.crop_rounded, 'Crop First'),
+                _buildTrustChip(Icons.verified_outlined, '246k Salt Verify'),
               ],
             ),
             const SizedBox(height: 28),
@@ -306,7 +509,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Parse printed hospital & clinic slips for chemist buying',
+                              'Read a handwritten or printed prescription',
                               style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
                             ),
                           ],
@@ -356,7 +559,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Photo & Confidence Badge Header
+          // Cropped Photo & Scan Summary Header
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -374,11 +577,27 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'OCR Detection Result',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Scan Result',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
+                          ),
+                        ),
+                        if (_rawCapturedImagePath != null)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+                            ),
+                            icon: const Icon(Icons.crop, size: 14),
+                            label: const Text('Re-crop', style: TextStyle(fontSize: 11.5)),
+                            onPressed: _reCropImage,
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     if (_selectedCandidate != null)
                       ConfidenceBadgeUtils.buildBadgeWidget(
                         _selectedCandidate!.level,
@@ -388,10 +607,13 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: AppColors.dangerSurface,
+                          color: AppColors.warningSurface,
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Text('Low Confidence (<70%)', style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.bold)),
+                        child: const Text(
+                          'Review manually',
+                          style: TextStyle(color: AppColors.warning, fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
                       ),
                     const SizedBox(height: 8),
                     if (result.detectedExpiryDate != null)
@@ -401,7 +623,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                       )
                     else
                       const Text(
-                        '⚠️ Expiry not detected (enter manually below)',
+                        '⚠️ Expiry not visible in crop (enter below)',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.danger),
                       ),
                     if (result.detectedBatchNumber != null) ...[
@@ -418,7 +640,6 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Informative banner if front plastic side of blister pack was photographed
           if (result.hasNoExtractedText) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 16),
@@ -438,12 +659,12 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'No Printed Text Found (Front of Strip)',
+                          'No Medicine Details Found in Crop',
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Most medicine blister strips print brand names, batch numbers, and expiry dates on the silver foil on the back. Flip the strip and tap "Scan Another Medicine" or enter details below.',
+                          'Try re-cropping around the printed back foil of the strip, or fill in the details manually below.',
                           style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                         ),
                       ],
@@ -454,17 +675,16 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
             ),
           ],
 
-          // "Did you mean?" suggestions chips
           if (result.allCandidates.length > 1) ...[
             const Text(
-              'Matched Suggestions (Tap to apply):',
+              'Matched Catalog Suggestions (Tap to apply):',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 6),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                children: result.allCandidates.take(3).map((candidate) {
+                children: result.allCandidates.take(4).map((candidate) {
                   final isSelected = _selectedCandidate?.matchedRecord.id == candidate.matchedRecord.id;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -483,9 +703,8 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
           const Divider(),
           const SizedBox(height: 12),
 
-          // Human-in-the-Loop Editable Fields
           const Text(
-            'Human-in-the-Loop Review (Edit before saving)',
+            'Review Extracted Details (Edit before saving)',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
@@ -504,22 +723,39 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               Expanded(
                 child: TextField(
                   controller: _strengthController,
-                  decoration: const InputDecoration(labelText: 'Strength'),
+                  decoration: const InputDecoration(labelText: 'Potency / Strength'),
                 ),
               ),
               const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedForm,
+                  decoration: const InputDecoration(labelText: 'Medicine Type'),
+                  items: _dosageForms
+                      .map((form) => DropdownMenuItem(value: form, child: Text(form, style: const TextStyle(fontSize: 13))))
+                      .toList(),
+                  onChanged: (val) => setState(() => _selectedForm = val!),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
               Expanded(
                 child: TextField(
                   controller: _expiryController,
                   decoration: const InputDecoration(labelText: 'Expiry (MM/YYYY)'),
                 ),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _batchController,
+                  decoration: const InputDecoration(labelText: 'Batch Number (Optional)'),
+                ),
+              ),
             ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _batchController,
-            decoration: const InputDecoration(labelText: 'Batch Number (Optional)'),
           ),
           const SizedBox(height: 12),
           Row(
@@ -528,7 +764,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
                 child: TextField(
                   controller: _quantityController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Quantity Remaining'),
+                  decoration: const InputDecoration(labelText: 'Quantity in Pack'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -562,6 +798,7 @@ class _OcrScannerScreenState extends ConsumerState<OcrScannerScreen> {
               onPressed: () {
                 setState(() {
                   _imagePath = null;
+                  _rawCapturedImagePath = null;
                 });
                 ref.read(ocrReviewStateProvider.notifier).reset();
               },

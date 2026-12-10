@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medwise/core/theme/app_theme.dart';
 import 'package:medwise/features/chemist_counter/presentation/screens/chemist_counter_screen.dart';
 import 'package:medwise/features/chemist_counter/presentation/widgets/prescription_scan_modal.dart';
+import 'package:medwise/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart';
 
 void main() {
   testWidgets('ChemistCounterScreen does not overflow when search bar is focused with keyboard up on compact screen', (WidgetTester tester) async {
@@ -84,7 +85,11 @@ void main() {
 
     // Verify modal is visible
     expect(find.text('Scan Prescription Slip'), findsOneWidget);
-    expect(find.text('Snap a photo of the printed prescription'), findsOneWidget);
+    expect(find.byIcon(Icons.vpn_key_outlined), findsNothing);
+    expect(find.byIcon(Icons.auto_awesome), findsNothing);
+    expect(find.textContaining('Gemini'), findsNothing);
+    expect(find.textContaining('AI'), findsNothing);
+    expect(find.text('Snap a photo of your prescription'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Gallery'), findsOneWidget);
 
@@ -96,5 +101,25 @@ void main() {
     // Verify modal height wraps to content (~50% of screen height, well below 88% = 704px)
     expect(modalSize.height, lessThan(500));
     expect(modalSize.height, greaterThan(250));
+  });
+
+  testWidgets('OcrScannerScreen keeps only Crop First and 246k Salt Verify without AI/Gemini/key UI', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const OcrScannerScreen(),
+        ),
+      ),
+    );
+
+    expect(find.text('Strip & Box Scanner'), findsOneWidget);
+    expect(find.text('Crop First'), findsOneWidget);
+    expect(find.text('246k Salt Verify'), findsOneWidget);
+    expect(find.text('Gemini Vision AI'), findsNothing);
+    expect(find.textContaining('Gemini'), findsNothing);
+    expect(find.textContaining('AI'), findsNothing);
+    expect(find.byIcon(Icons.vpn_key_outlined), findsNothing);
+    expect(find.byIcon(Icons.auto_awesome), findsNothing);
   });
 }
