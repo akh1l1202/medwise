@@ -34,7 +34,7 @@
 | **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟢 **Completed** | Smart Buy / Domain Logic |
 | **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟢 **Completed** | Catalog DB / Cabinet Add |
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟢 **Completed** | Adherence / DB Integrity |
-| **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟡 **Pending** | State / Error Handling |
+| **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟢 **Completed** | State / Error Handling |
 | **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟡 **Pending** | Scanner & Ingestion |
 | **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟡 **Pending** | Alarms & Notifications |
 
@@ -471,6 +471,17 @@
   3. Updated [`IntakeSchedule`](../lib/features/cabinet/data/models/intake_schedule.dart) (`courseStart`, `dayOn`, `isActiveOn`) and [`DoseDepletionService`](../lib/features/cabinet/domain/services/dose_depletion_service.dart) to run inside a single transaction, reject expired/inactive/short-stock doses, and protect concurrent taps.
   4. Added tests in [`test/issue18_dose_adherence_cap_test.dart`](../test/issue18_dose_adherence_cap_test.dart) and [`test/issue24_atomic_dose_and_antibiotic_test.dart`](../test/issue24_atomic_dose_and_antibiotic_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue18_dose_adherence_cap_test.dart test/issue24_atomic_dose_and_antibiotic_test.dart` passed.
+
+### Issue 25: Separate Expiry Lots on Top-Up & Surface DB Write/Checkout Failures
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. `CabinetNotifier.topUpExistingItem` overwrote an older/opened pack's `printedExpiry` when a different expiry date was entered during a top-up.
+  2. `CabinetNotifier` mutations (`addItem`, `updateItem`, `deleteItem`, `markOpenedToday`) swallowed database exceptions via `AsyncValue.guard`, letting [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) clear the cart and display success even after a failed save.
+* **Changes Made:**
+  1. Updated [`cabinet_controller.dart`](../lib/features/cabinet/presentation/controllers/cabinet_controller.dart) so `topUpExistingItem` creates a separate `CabinetItem` lot when an existing pack is opened or the new expiry differs, added transactional `addItems(...)`, and propagated DB errors across mutations.
+  2. Updated [`chemist_counter_screen.dart`](../lib/features/chemist_counter/presentation/screens/chemist_counter_screen.dart) with double-submit locking (`_checkingOut`), transactional `addItems` checkout, active profile scoping, and retry-safe error SnackBars keeping the cart intact on failure.
+  3. Added try/catch error SnackBars in [`existing_cabinet_match_card.dart`](../lib/features/cabinet/presentation/widgets/existing_cabinet_match_card.dart) and write callers, updated [`issue16`](../test/issue16_prescription_strip_expiry_test.dart) / [`issue17`](../test/issue17_duplicate_cabinet_topup_test.dart) mocks, and added [`test/issue25_expiry_lots_and_error_surfacing_test.dart`](../test/issue25_expiry_lots_and_error_surfacing_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue16_prescription_strip_expiry_test.dart test/issue17_duplicate_cabinet_topup_test.dart test/issue25_expiry_lots_and_error_surfacing_test.dart` passed.
 
 ---
 

@@ -92,6 +92,8 @@ class _ExistingCabinetMatchCardState extends State<ExistingCabinetMatchCard> {
         addQty,
         widget.enteredExpiryRaw,
       );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save this stock update.')));
     } finally {
       if (mounted) {
         setState(() => _isUpdating = false);

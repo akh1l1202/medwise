@@ -1,3 +1,4 @@
+import 'package:medwise/features/profiles/presentation/controllers/profile_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -23,6 +24,7 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
   final TextEditingController _searchController = TextEditingController();
   List<MedicineRecord> _suggestions = [];
   bool _isSearching = false;
+  bool _checkingOut = false;
   final Set<String> _checkedOffItemIds = {};
 
   @override
@@ -89,6 +91,9 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
   }
 
   Future<void> _syncPurchasedToCabinet(List<SmartBuyResult> evaluations) async {
+    if (_checkingOut || !ref.read(cabinetNotifierProvider).hasValue) return;
+    setState(() => _checkingOut = true);
+    try {
     final itemsToBuy = evaluations.where((e) => e.recommendedBuyQuantity > 0).toList();
     if (itemsToBuy.isEmpty) {
       ref.read(chemistCartProvider.notifier).clearCart();
@@ -113,35 +118,18 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
     final cabinetNotifier = ref.read(cabinetNotifierProvider.notifier);
     const uuid = Uuid();
 
-    for (final eval in itemsToBuy) {
-      final buyAmount = eval.recommendedBuyQuantity.toDouble();
-      final enteredExpiryRaw = enteredExpiries[eval.cartItem.id] ?? '';
-      final normalizedExpiry = Formatters.normalizeOptionalExpiry(enteredExpiryRaw);
-
-      if (eval.hasCabinetEquivalence && eval.matchingCabinetItem != null && !eval.strengthMismatch) {
-        // Increment existing matching item via shared notifier helper
-        await cabinetNotifier.topUpExistingItem(
-          existingItem: eval.matchingCabinetItem!,
-          additionalQuantity: buyAmount,
-          enteredExpiryRaw: enteredExpiryRaw,
-        );
-      } else {
-        // Add as a new cabinet item (unmarked expiry unless user explicitly provided one)
-        final newItem = CabinetItem(
-          id: uuid.v4(),
-          brandName: eval.cartItem.brandName,
-          activeSalt: eval.cartItem.activeSalt,
-          strength: eval.cartItem.prescribedStrength,
-          form: eval.cartItem.dosageForm,
-          quantityRemaining: buyAmount,
-          packQuantity: eval.cartItem.packQuantity,
-          printedExpiry: normalizedExpiry,
-          storageLocation: 'Living Room Drawer',
-          profileId: 'profile-primary-self',
-          createdAt: DateTime.now(),
-        );
-        await cabinetNotifier.addItem(newItem);
-      }
+    try {
+      final purchased = itemsToBuy.map((eval) {
+        final line = eval.cartItem;
+        return CabinetItem(id: uuid.v4(),brandName:line.brandName,activeSalt:line.activeSalt,
+          strength:line.prescribedStrength,form:line.dosageForm,quantityRemaining:eval.recommendedBuyQuantity.toDouble(),
+          packQuantity:line.packQuantity,printedExpiry:Formatters.normalizeOptionalExpiry(enteredExpiries[line.id] ?? ''),
+          profileId:ref.read(selectedProfileIdProvider) ?? 'profile-primary-self',createdAt:DateTime.now());
+      }).toList();
+      await cabinetNotifier.addItems(purchased);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save the purchase. Your cart is available to retry.')));
+      return;
     }
 
     ref.read(chemistCartProvider.notifier).clearCart();
@@ -154,6 +142,7 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
         ),
       );
     }
+    } finally { if(mounted) setState(()=>_checkingOut=false); }
   }
 
   @override
@@ -576,7 +565,7 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
                                           ),
                                           const SizedBox(height: 6),
                                           Text(
-                                            'You already have ${eval.formatOwnedQuantity()} of ${eval.matchingCabinetItem!.brandName} (${eval.matchingCabinetItem!.activeSalt} ${eval.matchingCabinetItem!.strength}) in your ${eval.storageLocation ?? 'cabinet'}.',
+                                            'Available across matching cabinet packs: ${eval.formatOwnedQuantity()}.',
                                             style: const TextStyle(fontSize: 12, color: AppColors.textPrimary, height: 1.35),
                                           ),
                                           const SizedBox(height: 8),
@@ -666,7 +655,7 @@ class _ChemistCounterScreenState extends ConsumerState<ChemistCounterScreen> {
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.cloud_sync_outlined),
                     label: const Text('Add Purchased to Cabinet', style: TextStyle(fontSize: 16)),
-                    onPressed: () => _syncPurchasedToCabinet(evaluations),
+                    onPressed: _checkingOut || !ref.watch(cabinetNotifierProvider).hasValue ? null : () => _syncPurchasedToCabinet(evaluations),
                   ),
                 ),
               ),
@@ -731,8 +720,7 @@ class _OptionalExpiryDialogState extends State<_OptionalExpiryDialog> {
                   packQuantity: eval.cartItem.packQuantity,
                   dosageForm: eval.cartItem.dosageForm,
                 );
-                final isUpdatingExisting =
-                    eval.hasCabinetEquivalence && eval.matchingCabinetItem != null && !eval.strengthMismatch;
+
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -764,9 +752,7 @@ class _OptionalExpiryDialogState extends State<_OptionalExpiryDialog> {
                           controller: _controllers[eval.cartItem.id],
                           decoration: InputDecoration(
                             isDense: true,
-                            labelText: isUpdatingExisting
-                                ? 'New Expiry (Optional, keeps existing if blank)'
-                                : 'Expiry MM/YYYY (Optional)',
+                            labelText: 'Expiry MM/YYYY (Optional)',
                             hintText: 'Leave blank to keep unmarked',
                             filled: true,
                             fillColor: Colors.white,

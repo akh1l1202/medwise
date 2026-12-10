@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:uuid/uuid.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:medwise/core/utils/formatters.dart';
 import 'package:medwise/features/cabinet/data/models/cabinet_item.dart';
@@ -14,13 +16,21 @@ final cabinetNotifierProvider = AsyncNotifierProvider<CabinetNotifier, List<Cabi
 final cabinetSchedulesProvider = FutureProvider<List<IntakeSchedule>>((ref) async {
   final repository = ref.watch(cabinetRepositoryProvider);
   final activeProfile = ref.watch(selectedProfileIdProvider);
-  return await repository.getSchedules(profileId: activeProfile);
+  final date = ref.watch(cabinetDateProvider);
+  return (await repository.getSchedules(profileId: activeProfile)).where((s)=>s.isActiveOn(date)).toList();
+});
+
+final cabinetDateProvider = Provider<DateTime>((ref) {
+  final now = DateTime.now();
+  final timer = Timer(DateTime(now.year, now.month, now.day + 1).difference(now), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return now;
 });
 
 final todayDoseLogsProvider = FutureProvider<List<DoseLog>>((ref) async {
   final repository = ref.watch(cabinetRepositoryProvider);
   final activeProfile = ref.watch(selectedProfileIdProvider);
-  final todayKey = DoseLog.formatDateKey(DateTime.now());
+  final todayKey = DoseLog.formatDateKey(ref.watch(cabinetDateProvider));
   return await repository.getDoseLogsForDate(todayKey, profileId: activeProfile);
 });
 
@@ -42,61 +52,58 @@ class CabinetNotifier extends AsyncNotifier<List<CabinetItem>> {
   }
 
   Future<void> addItem(CabinetItem item) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final repository = ref.read(cabinetRepositoryProvider);
-      await repository.addCabinetItem(item);
-      final activeProfile = ref.read(selectedProfileIdProvider);
-      return await repository.getCabinetItems(profileId: activeProfile);
+    await addItems([item]);
+  }
+
+  Future<void> addItems(List<CabinetItem> items) async {
+    await ref.read(cabinetRepositoryProvider).transaction((repo) async {
+      for (final item in items) { await repo.addCabinetItem(item); }
     });
+    await refresh();
   }
 
   Future<void> updateItem(CabinetItem item) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final repository = ref.read(cabinetRepositoryProvider);
-      await repository.updateCabinetItem(item);
-      final activeProfile = ref.read(selectedProfileIdProvider);
-      return await repository.getCabinetItems(profileId: activeProfile);
-    });
+    await ref.read(cabinetRepositoryProvider).updateCabinetItem(item);
+    await refresh();
   }
 
-  /// Increments an already-present medicine's remaining quantity and optionally
-  /// updates its expiry only if the user explicitly typed a new date.
   Future<CabinetItem> topUpExistingItem({
     required CabinetItem existingItem,
     required double additionalQuantity,
     String? enteredExpiryRaw,
   }) async {
-    final trimmedExpiry = enteredExpiryRaw?.trim() ?? '';
-    final updated = existingItem.copyWith(
-      quantityRemaining: existingItem.quantityRemaining + additionalQuantity,
-      printedExpiry: trimmedExpiry.isNotEmpty
-          ? Formatters.normalizeOptionalExpiry(trimmedExpiry)
-          : existingItem.printedExpiry,
-    );
-    await updateItem(updated);
-    return updated;
+    if (!additionalQuantity.isFinite || additionalQuantity <= 0) throw ArgumentError('Invalid quantity');
+    final result = await ref.read(cabinetRepositoryProvider).transaction((repo) async {
+      final existing = await repo.getCabinetItemById(existingItem.id);
+      if(existing == null) throw StateError('The original pack was removed.');
+      final expiry = (enteredExpiryRaw ?? '').trim().isEmpty ? existing.printedExpiry : Formatters.normalizeOptionalExpiry(enteredExpiryRaw!);
+      if(existing.isOpened || expiry != existing.printedExpiry) {
+        final pack = CabinetItem(id:const Uuid().v4(),brandName:existing.brandName,
+          activeSalt:existing.activeSalt,strength:existing.strength,form:existing.form,
+          quantityRemaining:additionalQuantity,printedExpiry:expiry,packQuantity:existing.packQuantity,
+          profileId:existing.profileId,storageLocation:existing.storageLocation,symptomTags:existing.symptomTags,createdAt:DateTime.now());
+        await repo.addCabinetItem(pack);
+        return pack;
+      }
+      final updated=existing.copyWith(quantityRemaining:existing.quantityRemaining+additionalQuantity);
+      await repo.updateCabinetItem(updated);
+      return updated;
+    });
+    await refresh();
+    return result;
   }
 
   Future<void> deleteItem(String id) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final repository = ref.read(cabinetRepositoryProvider);
-      await repository.deleteCabinetItem(id);
-      final activeProfile = ref.read(selectedProfileIdProvider);
-      return await repository.getCabinetItems(profileId: activeProfile);
-    });
+    final repo = ref.read(cabinetRepositoryProvider);
+    await repo.deleteCabinetItem(id);
+    ref.invalidate(cabinetSchedulesProvider);
+    ref.invalidate(todayDoseLogsProvider);
+    await refresh();
   }
 
   Future<void> markOpenedToday(String id) async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final repository = ref.read(cabinetRepositoryProvider);
-      await repository.markOpenedToday(id);
-      final activeProfile = ref.read(selectedProfileIdProvider);
-      return await repository.getCabinetItems(profileId: activeProfile);
-    });
+    await ref.read(cabinetRepositoryProvider).markOpenedToday(id);
+    await refresh();
   }
 
   Future<DoseDepletionResult?> recordDoseTaken({

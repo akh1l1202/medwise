@@ -59,6 +59,9 @@ class _RecordingCabinetNotifier extends CabinetNotifier {
   Future<List<CabinetItem>> build() async => List.of(items);
 
   @override
+  Future<void> addItems(List<CabinetItem> batch) async { items.addAll(batch); state=AsyncValue.data(List.of(items)); }
+
+  @override
   Future<void> addItem(CabinetItem item) async {
     items.add(item);
     state = AsyncValue.data(List.of(items));
@@ -156,7 +159,7 @@ void main() {
             'medicineType': 'Tablet',
             'frequency': 'SOS',
             'days': 0,
-            'totalUnitsPrescribed': 1,
+            'totalUnitsPrescribed': null,
             'confidence': 0.94,
           },
           {

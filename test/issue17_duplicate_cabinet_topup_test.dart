@@ -7,7 +7,8 @@ import 'package:medwise/core/database/bundled_db_helper.dart';
 import 'package:medwise/core/theme/app_theme.dart';
 import 'package:medwise/features/cabinet/data/models/cabinet_item.dart';
 import 'package:medwise/features/cabinet/domain/services/cabinet_duplicate_matcher.dart';
-import 'package:medwise/features/cabinet/presentation/controllers/cabinet_controller.dart';
+import 'package:medwise/core/database/cabinet_db_helper.dart';
+import 'package:medwise/features/cabinet/data/repositories/cabinet_repository.dart';
 import 'package:medwise/features/cabinet/presentation/screens/add_medicine_screen.dart';
 import 'package:medwise/features/medicine_catalog/data/models/medicine_record.dart';
 import 'package:medwise/features/medicine_catalog/data/repositories/medicine_catalog_repository.dart';
@@ -17,24 +18,24 @@ import 'package:medwise/features/ocr_ingestion/domain/services/gemini_vision_sca
 import 'package:medwise/features/ocr_ingestion/presentation/controllers/ocr_review_controller.dart';
 import 'package:medwise/features/ocr_ingestion/presentation/screens/ocr_scanner_screen.dart';
 
-class _RecordingCabinetNotifier extends CabinetNotifier {
+class _RecordingCabinetRepository extends CabinetRepository {
   final List<CabinetItem> items;
   int updateCalls = 0;
 
-  _RecordingCabinetNotifier(List<CabinetItem> initialItems) : items = List.of(initialItems);
-
+  _RecordingCabinetRepository(List<CabinetItem> initial) : items = List.of(initial),super(CabinetDbHelper.instance);
   @override
-  Future<List<CabinetItem>> build() async => List.of(items);
-
+  Future<List<CabinetItem>> getCabinetItems({String? profileId}) async => List.of(items);
   @override
-  Future<void> updateItem(CabinetItem item) async {
+  Future<CabinetItem?> getCabinetItemById(String id) async => items.where((i)=>i.id==id).firstOrNull;
+  @override
+  Future<T> transaction<T>(Future<T> Function(CabinetRepository) action) => action(this);
+  @override
+  Future<void> updateCabinetItem(CabinetItem item) async {
     updateCalls++;
-    final idx = items.indexWhere((e) => e.id == item.id);
-    if (idx != -1) {
-      items[idx] = item;
-    }
-    state = AsyncValue.data(List.of(items));
+    items[items.indexWhere((e)=>e.id==item.id)] = item;
   }
+  @override
+  Future<void> addCabinetItem(CabinetItem item) async => items.add(item);
 }
 
 class _MockOcrReviewController extends OcrReviewController {
@@ -153,12 +154,12 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      final recordingNotifier = _RecordingCabinetNotifier([activeDolo]);
+      final recordingNotifier = _RecordingCabinetRepository([activeDolo]);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            cabinetNotifierProvider.overrideWith(() => recordingNotifier),
+            cabinetRepositoryProvider.overrideWithValue(recordingNotifier),
           ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
@@ -222,7 +223,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      final recordingNotifier = _RecordingCabinetNotifier([activeDolo]);
+      final recordingNotifier = _RecordingCabinetRepository([activeDolo]);
       const mockRecord = MedicineRecord(
         id: 1,
         brandName: 'Dolo 650 Tablet',
@@ -258,7 +259,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            cabinetNotifierProvider.overrideWith(() => recordingNotifier),
+            cabinetRepositoryProvider.overrideWithValue(recordingNotifier),
             ocrReviewStateProvider.overrideWith((ref) => _MockOcrReviewController(mockResult)),
           ],
           child: MaterialApp(
