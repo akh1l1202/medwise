@@ -71,21 +71,6 @@ class MedicineCatalogRepository {
     return results.map((map) => MedicineRecord.fromMap(map)).toList();
   }
 
-  /// Search medicines for emergency 2:00 AM symptom lookup (e.g. 'Acidity', 'Fever')
-  Future<List<MedicineRecord>> findBySymptom(String symptom) async {
-    final cleanSymptom = symptom.trim();
-    if (cleanSymptom.isEmpty) return [];
-
-    final db = await _dbHelper.database;
-    final results = await db.rawQuery('''
-      SELECT * FROM medicines
-      WHERE common_symptoms LIKE ?
-      ORDER BY brand_name ASC
-    ''', ['%$cleanSymptom%']);
-
-    return results.map((map) => MedicineRecord.fromMap(map)).toList();
-  }
-
   /// Retrieve all medicines in catalog
   Future<List<MedicineRecord>> getAllMedicines({int limit = 100}) async {
     final db = await _dbHelper.database;

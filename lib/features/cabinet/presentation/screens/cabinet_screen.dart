@@ -6,7 +6,6 @@ import '../../data/models/cabinet_item.dart';
 import '../controllers/cabinet_controller.dart';
 import '../widgets/medicine_card.dart';
 import '../widgets/medicine_detail_sheet.dart';
-import '../widgets/emergency_search_dialog.dart';
 import 'add_medicine_screen.dart';
 import '../../../drug_interactions/presentation/controllers/interaction_alert_controller.dart';
 import '../../../drug_interactions/data/models/drug_interaction_rule.dart';
@@ -61,16 +60,6 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
           },
         );
       },
-    );
-  }
-
-  void _showEmergencyDialog(List<CabinetItem> items) {
-    showDialog(
-      context: context,
-      builder: (context) => EmergencySearchDialog(
-        cabinetItems: items,
-        onSelect: _showDetailSheet,
-      ),
     );
   }
 
@@ -140,46 +129,6 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
             ),
           ],
         ),
-        actions: [
-          // 2:00 AM Quick Finder Button
-          cabinetAsync.maybeWhen(
-            data: (items) => Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _showEmergencyDialog(items),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningSurface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.warningBorder, width: 1),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.bolt_rounded, color: AppColors.warning, size: 16),
-                        SizedBox(width: 3),
-                        Text(
-                          '2AM Quick',
-                          style: TextStyle(
-                            color: AppColors.warning,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            orElse: () => const SizedBox.shrink(),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: cabinetAsync.when(
         data: (items) {
