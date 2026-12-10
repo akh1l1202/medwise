@@ -7,8 +7,8 @@ import '../controllers/cabinet_controller.dart';
 import '../widgets/medicine_card.dart';
 import '../widgets/medicine_detail_sheet.dart';
 import 'add_medicine_screen.dart';
-import '../../../drug_interactions/presentation/controllers/interaction_alert_controller.dart';
 import '../../../drug_interactions/data/models/drug_interaction_rule.dart';
+import '../../../drug_interactions/presentation/controllers/interaction_alert_controller.dart';
 
 class CabinetScreen extends ConsumerStatefulWidget {
   const CabinetScreen({super.key});
@@ -41,6 +41,14 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
     }
   }
 
+  Future<void> _deleteMedicine(String id) async {
+    try {
+      await ref.read(cabinetNotifierProvider.notifier).deleteItem(id);
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not finish removing the medicine and its reminders. Check the cabinet.')));
+    }
+  }
+
   void _showDetailSheet(CabinetItem item) {
     showModalBottomSheet(
       context: context,
@@ -53,7 +61,7 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
             ref.read(cabinetNotifierProvider.notifier).updateItem(updated);
           },
           onDelete: () {
-            ref.read(cabinetNotifierProvider.notifier).deleteItem(item.id);
+            _deleteMedicine(item.id);
           },
           onMarkOpenedToday: () {
             ref.read(cabinetNotifierProvider.notifier).markOpenedToday(item.id);
@@ -213,45 +221,78 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
                 interactionsAsync.maybeWhen(
                   data: (interactions) {
                     if (interactions.isEmpty) return const SizedBox.shrink();
-                    final critical = interactions.where((i) => i.severity == InteractionSeverity.critical).toList();
-                    final first = critical.isNotEmpty ? critical.first : interactions.first;
-                    return Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.dangerSurface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.danger, width: 1.5),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.health_and_safety, color: AppColors.danger, size: 22),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'CLINICAL ALERT: ${first.severity.displayName.toUpperCase()}',
-                                  style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.bold, fontSize: 13),
-                                ),
+                    return Column(
+                      children: [
+                        for (final interaction in interactions)
+                          Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: interaction.severity == InteractionSeverity.critical
+                                  ? AppColors.dangerSurface
+                                  : AppColors.warningSurface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: interaction.severity == InteractionSeverity.critical
+                                    ? AppColors.danger
+                                    : AppColors.warning,
+                                width: 1.5,
                               ),
-                            ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.health_and_safety,
+                                      color: interaction.severity == InteractionSeverity.critical
+                                          ? AppColors.danger
+                                          : AppColors.warning,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'CLINICAL ALERT: ${interaction.severity.displayName.toUpperCase()}',
+                                        style: TextStyle(
+                                          color: interaction.severity == InteractionSeverity.critical
+                                              ? AppColors.danger
+                                              : AppColors.warning,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${interaction.medicineA} (${interaction.saltA}) + ${interaction.medicineB} (${interaction.saltB})',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  interaction.effect,
+                                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${first.medicineA} (${first.saltA}) + ${first.medicineB} (${first.saltB})',
-                            style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary, fontSize: 14),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            first.effect,
-                            style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                          ),
-                        ],
-                      ),
+                      ],
                     );
                   },
+                  error: (_, _) => const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Text(
+                      'Interaction checks unavailable.',
+                      style: TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
                   orElse: () => const SizedBox.shrink(),
                 ),
 
@@ -344,7 +385,7 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
                     (item) => MedicineCard(
                       item: item,
                       onTap: () => _showDetailSheet(item),
-                      onDelete: () => ref.read(cabinetNotifierProvider.notifier).deleteItem(item.id),
+                      onDelete: () => _deleteMedicine(item.id),
                     ),
                   ),
               ],

@@ -30,7 +30,7 @@
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟢 **Completed** | Clinical Safety / Adherence |
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟢 **Completed** | Notifications / Alarms & UX |
 | **20** | Fix profile edits triggering cascading SQLite deletes on cabinet items, schedules & dose logs | 🟢 **Completed** | Database / Data Integrity |
-| **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟡 **Pending** | Clinical Safety / Interactions |
+| **21** | Fix drug interaction matching (spelling variants, word boundaries, zero-stock guard, show all alerts) | 🟢 **Completed** | Clinical Safety / Interactions |
 | **22** | Fix Smart Buy stock allocation across cart lines, split lots, unknown strengths & dosage form checks | 🟡 **Pending** | Smart Buy / Domain Logic |
 | **23** | Fix catalog dosage form classification (`Drops`/`Injection`/`Syrup`), bottle qty defaults & form-aware matcher | 🟡 **Pending** | Catalog DB / Cabinet Add |
 | **24** | Enforce atomic SQLite transaction for dose logs & deduction, block expired/short stock, share antibiotic days | 🟡 **Pending** | Adherence / DB Integrity |
@@ -425,6 +425,17 @@
   1. Updated [`profile_repository.dart`](../lib/features/profiles/data/repositories/profile_repository.dart) to update the existing profile row inside a transaction first and insert only when `changed == 0`.
   2. Added [`test/issue20_profile_cascade_test.dart`](../test/issue20_profile_cascade_test.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue20_profile_cascade_test.dart` passed.
+
+### Issue 21: Fix Drug Interaction Matching Variants, Word Boundaries, & All-Alert Rendering
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. [`DrugInteractionRule.matches`](../lib/features/drug_interactions/data/models/drug_interaction_rule.dart) used literal `.contains()` checks, causing `"amoxicillin"` rules to miss `"Amoxycillin"` while `"iron"` falsely matched `"Spironolactone"`.
+  2. [`interaction_alert_controller.dart`](../lib/features/drug_interactions/presentation/controllers/interaction_alert_controller.dart) evaluated zero-stock packs, [`drug_interaction_repository.dart`](../lib/features/drug_interactions/data/repositories/drug_interaction_repository.dart) swallowed asset load errors, and [`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart) displayed only the first interaction.
+* **Changes Made:**
+  1. Updated [`drug_interaction_rule.dart`](../lib/features/drug_interactions/data/models/drug_interaction_rule.dart) to normalize spelling variants (`amoxycillin`/`amoxicillin`, `acetaminophen`/`paracetamol`) and match whole words via `\b...\b` boundaries.
+  2. Filtered out `quantityRemaining <= 0` packs in [`interaction_alert_controller.dart`](../lib/features/drug_interactions/presentation/controllers/interaction_alert_controller.dart), propagated asset errors cleanly in [`drug_interaction_repository.dart`](../lib/features/drug_interactions/data/repositories/drug_interaction_repository.dart), and rendered all detected interactions (with severity styling and padded error feedback) in [`cabinet_screen.dart`](../lib/features/cabinet/presentation/screens/cabinet_screen.dart).
+  3. Added tests in [`test/issue21_interaction_alerts_test.dart`](../test/issue21_interaction_alerts_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test test/issue21_interaction_alerts_test.dart test/screen_overflow_audit_test.dart` passed.
 
 ---
 

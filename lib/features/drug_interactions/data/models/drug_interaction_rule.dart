@@ -64,13 +64,17 @@ class DrugInteractionRule {
 
   /// Checks if this rule applies to the given pair of active salts.
   bool matches(String firstSalt, String secondSalt) {
-    final s1 = firstSalt.toLowerCase();
-    final s2 = secondSalt.toLowerCase();
+    String normalize(String s) => s
+        .toLowerCase()
+        .replaceAll('amoxycillin', 'amoxicillin')
+        .replaceAll('acetaminophen', 'paracetamol');
+    bool containsSalt(String composition, String salt) {
+      final token = normalize(salt.trim());
+      if (token.isEmpty) return false;
+      return RegExp(r'\b' + RegExp.escape(token) + r'\b').hasMatch(normalize(composition));
+    }
 
-    // Direct match or partial token match (e.g. "Paracetamol" in "Paracetamol 650mg")
-    final matchDirect = (s1.contains(saltA) && s2.contains(saltB)) ||
-        (s1.contains(saltB) && s2.contains(saltA));
-
-    return matchDirect;
+    return (containsSalt(firstSalt, saltA) && containsSalt(secondSalt, saltB)) ||
+        (containsSalt(firstSalt, saltB) && containsSalt(secondSalt, saltA));
   }
 }

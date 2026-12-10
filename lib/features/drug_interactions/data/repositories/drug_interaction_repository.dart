@@ -14,13 +14,9 @@ class DrugInteractionRepository {
   Future<List<DrugInteractionRule>> getRules() async {
     if (_cachedRules != null) return _cachedRules!;
 
-    try {
       final jsonString = await rootBundle.loadString(AppConstants.drugInteractionsAssetPath);
       final List<dynamic> jsonList = jsonDecode(jsonString);
       _cachedRules = jsonList.map((e) => DrugInteractionRule.fromJson(e)).toList();
       return _cachedRules!;
-    } catch (_) {
-      return [];
-    }
   }
 }

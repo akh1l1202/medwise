@@ -7,7 +7,7 @@ final cabinetInteractionsProvider = FutureProvider<List<DetectedInteraction>>((r
   final checker = ref.watch(interactionCheckerServiceProvider);
 
   final medicines = cabinetItems
-      .where((item) => !item.isExpired)
+      .where((item) => !item.isExpired && item.quantityRemaining > 0)
       .map((item) => (brandName: item.brandName, activeSalt: item.activeSalt))
       .toList();
 
