@@ -28,7 +28,7 @@
 | **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟢 **Completed** | Prescription Sync / Domain Logic |
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟢 **Completed** | Cabinet UX / Duplicate Prevention |
 | **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟢 **Completed** | Clinical Safety / Adherence |
-| **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟡 **Pending** | Notifications / Alarms & UX |
+| **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟢 **Completed** | Notifications / Alarms & UX |
 
 ---
 
@@ -396,13 +396,19 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 50 tests passed**).
 
 ### Issue 19: Custom Time Picker, Exact Alarm Behavior, & Grouped Escalating Missed-Dose Follow-Ups
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - Replace fixed time-of-day dropdown options in [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) with Flutter's `showTimePicker` so users can choose any custom time.
-  - Ensure true exact alarm scheduling via [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart) (Android `SCHEDULE_EXACT_ALARM`, `POST_NOTIFICATIONS` runtime permission prompt, alarm-stream/high-priority sound & vibration).
-  - Implement escalating missed-dose notifications if a dose is not marked **Taken**:
-    - Fire reminders at **+1 hour**, **+2 hours**, **+3 hours** after the scheduled dose time, and a final reminder at **11:00 PM** asking *"Did you miss your medicine or did you forget to mark it?"*
-    - **Group multiple un-marked medicines** due/missed in the same window into a single consolidated notification instead of sending separate notifications per medicine, and automatically cancel/reschedule follow-ups when marked **Taken**.
+* **Status:** 🟢 **Completed**
+* **Root Causes Identified:**
+  1. `AdherenceScreen`'s `Add Dose` dialog hardcoded a fixed 5-slot `DropdownButtonFormField` (`08:00`, `13:00`, `16:00`, `20:30`, `22:00`), preventing custom dose times.
+  2. `NotificationAlarmService.scheduleDoseAlarm` was never invoked when saving schedules or booting the app (`main.dart` only ran `initialize()`).
+  3. `tz.initializeTimeZones()` ran without `tz.setLocalLocation(...)`, leaving `tz.local` in UTC (`+00:00`) rather than local IST (`Asia/Kolkata`).
+  4. `NotificationAlarmService` referenced a missing raw sound (`RawResourceAndroidNotificationSound('notification')`), lacked `POST_NOTIFICATIONS` / `VIBRATE` and `flutter_local_notifications` broadcast receivers (`ScheduledNotificationReceiver`, `ScheduledNotificationBootReceiver`, `ActionBroadcastReceiver`) in `AndroidManifest.xml`, and had no missed-dose follow-up scheduler.
+* **Changes Made:**
+  1. Updated [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml) with `POST_NOTIFICATIONS`, `VIBRATE`, and the three required `flutter_local_notifications` receivers for background/boot-resilient exact alarms and notification actions.
+  2. Refactored [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart) to configure local timezone (`Asia/Kolkata` for `+05:30` and general offset fallback), request Android notification/exact-alarm runtime permissions, configure alarm-stream sound + vibration without missing raw sound errors, add `DoseNotificationPlanner` for grouped escalating missed-dose follow-ups (`+1h`, `+2h`, `+3h`, and final `11:00 PM` with one consolidated notification per timestamp), and expose `syncAllDoseSchedulesAndFollowUps`.
+  3. Updated [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) to use Flutter's `showTimePicker` for arbitrary custom times, display formatted 12-hour times, add schedule deletion, show an exact-alarm + follow-up status banner, and sync alarms/follow-ups whenever schedules are added, deleted, or marked **Taken**.
+  4. Updated [`main.dart`](../lib/main.dart) to sync active schedules and today's pending missed-dose follow-ups automatically on app startup.
+  5. Added unit & widget tests in [`test/issue19_custom_time_and_grouped_followups_test.dart`](../test/issue19_custom_time_and_grouped_followups_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 54 tests passed**).
 
 ---
 

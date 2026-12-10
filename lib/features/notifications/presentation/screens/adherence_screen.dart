@@ -9,6 +9,7 @@ import '../../../cabinet/data/models/intake_schedule.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
 import '../../../cabinet/data/repositories/cabinet_repository.dart';
 import '../../../profiles/presentation/controllers/profile_controller.dart';
+import '../../services/notification_alarm_service.dart';
 
 class AdherenceScreen extends ConsumerStatefulWidget {
   const AdherenceScreen({super.key});
@@ -20,7 +21,43 @@ class AdherenceScreen extends ConsumerStatefulWidget {
 class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
   final Set<String> _processingScheduleIds = {};
 
-  Future<void> _recordDose(IntakeSchedule schedule, CabinetItem item) async {
+  Future<void> _syncAlarmsAndFollowUps({
+    List<IntakeSchedule>? schedulesOverride,
+    Set<String>? takenScheduleIdsOverride,
+    List<CabinetItem>? cabinetItemsOverride,
+  }) async {
+    final schedules = schedulesOverride ??
+        (ref.read(cabinetSchedulesProvider).valueOrNull ?? const <IntakeSchedule>[]);
+    final takenIds = takenScheduleIdsOverride ??
+        {
+          for (final log in ref.read(todayDoseLogsProvider).valueOrNull ?? const <DoseLog>[])
+            log.scheduleId,
+        };
+    final items = cabinetItemsOverride ??
+        (ref.read(cabinetNotifierProvider).valueOrNull ?? const <CabinetItem>[]);
+
+    final medNames = <String, String>{
+      for (final item in items) item.id: item.brandName,
+    };
+
+    try {
+      await ref.read(notificationAlarmServiceProvider).syncAllDoseSchedulesAndFollowUps(
+            schedules: schedules,
+            takenScheduleIdsToday: takenIds,
+            medicineNamesByCabinetId: medNames,
+          );
+    } catch (e) {
+      debugPrint('Notification sync note: $e');
+    }
+  }
+
+  Future<void> _recordDose(
+    IntakeSchedule schedule,
+    CabinetItem item,
+    List<IntakeSchedule> allSchedules,
+    Set<String> existingTakenIds,
+    List<CabinetItem> allItems,
+  ) async {
     if (_processingScheduleIds.contains(schedule.id)) return;
     setState(() => _processingScheduleIds.add(schedule.id));
 
@@ -29,6 +66,14 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
         schedule: schedule,
         item: item,
       );
+
+      if (result != null && !result.wasBlocked) {
+        await _syncAlarmsAndFollowUps(
+          schedulesOverride: allSchedules,
+          takenScheduleIdsOverride: {...existingTakenIds, schedule.id},
+          cabinetItemsOverride: allItems,
+        );
+      }
 
       if (mounted && result != null) {
         if (result.wasBlocked) {
@@ -63,6 +108,31 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
     }
   }
 
+  Future<void> _deleteSchedule(
+    IntakeSchedule schedule,
+    List<IntakeSchedule> allSchedules,
+    Set<String> takenIds,
+    List<CabinetItem> allItems,
+  ) async {
+    await ref.read(cabinetRepositoryProvider).deleteSchedule(schedule.id);
+    await ref.read(notificationAlarmServiceProvider).cancelScheduleAlarm(schedule.id);
+    ref.invalidate(cabinetSchedulesProvider);
+    ref.invalidate(todayDoseLogsProvider);
+
+    final remaining = allSchedules.where((s) => s.id != schedule.id).toList();
+    await _syncAlarmsAndFollowUps(
+      schedulesOverride: remaining,
+      takenScheduleIdsOverride: takenIds,
+      cabinetItemsOverride: allItems,
+    );
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Dose schedule & reminder removed.')),
+      );
+    }
+  }
+
   void _showAddScheduleDialog(List<CabinetItem> cabinetItems) {
     if (cabinetItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -72,7 +142,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
     }
 
     String selectedCabinetId = cabinetItems.first.id;
-    String timeOfDay = '08:00';
+    TimeOfDay selectedTime = const TimeOfDay(hour: 8, minute: 0);
     String mealRelation = 'AFTER_FOOD';
     double doseAmount = 1.0;
     bool isAntibiotic = false;
@@ -80,9 +150,16 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
 
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return StatefulBuilder(
-          builder: (context, setDialogState) {
+          builder: (dialogContext, setDialogState) {
+            final formatted12h = DoseNotificationPlanner.formatDisplayTime(
+              selectedTime.hour,
+              selectedTime.minute,
+            );
+            final stored24h =
+                '${selectedTime.hour.toString().padLeft(2, '0')}:${selectedTime.minute.toString().padLeft(2, '0')}';
+
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: const Text('Add Dose Reminder'),
@@ -124,13 +201,31 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                       onChanged: (val) => setDialogState(() => doseAmount = val ?? 1.0),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: timeOfDay,
-                      decoration: const InputDecoration(labelText: 'Time of Day'),
-                      items: ['08:00', '13:00', '16:00', '20:30', '22:00'].map((time) {
-                        return DropdownMenuItem(value: time, child: Text(time));
-                      }).toList(),
-                      onChanged: (val) => setDialogState(() => timeOfDay = val!),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: dialogContext,
+                          initialTime: selectedTime,
+                        );
+                        if (picked != null) {
+                          setDialogState(() => selectedTime = picked);
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Custom Alarm Time *',
+                          suffixIcon: Icon(Icons.access_time_rounded, color: AppColors.primary),
+                        ),
+                        child: Text(
+                          '$formatted12h ($stored24h)',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
@@ -168,7 +263,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
               actions: [
                 TextButton(
                   child: const Text('Cancel'),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(dialogContext),
                 ),
                 ElevatedButton(
                   child: const Text('Save Schedule'),
@@ -180,7 +275,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                       id: uuid.v4(),
                       cabinetItemId: selectedCabinetId,
                       profileId: activeProfileId,
-                      timeOfDay: timeOfDay,
+                      timeOfDay: stored24h,
                       mealRelation: mealRelation,
                       doseAmount: doseAmount,
                       isAntibiotic: isAntibiotic,
@@ -188,9 +283,30 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                       courseCurrentDay: isAntibiotic ? 1 : null,
                     );
                     await ref.read(cabinetRepositoryProvider).addSchedule(newSched);
+
+                    final existingScheds =
+                        ref.read(cabinetSchedulesProvider).valueOrNull ?? const <IntakeSchedule>[];
+                    final updatedSchedules = [...existingScheds, newSched];
+
                     ref.invalidate(cabinetSchedulesProvider);
                     ref.invalidate(todayDoseLogsProvider);
-                    if (context.mounted) Navigator.pop(context);
+
+                    await _syncAlarmsAndFollowUps(
+                      schedulesOverride: updatedSchedules,
+                      cabinetItemsOverride: cabinetItems,
+                    );
+
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Alarm set for $formatted12h (+1h/+2h/+3h & 11 PM check-ins if unmarked).',
+                          ),
+                          backgroundColor: AppColors.safe,
+                        ),
+                      );
+                    }
                   },
                 ),
               ],
@@ -361,6 +477,33 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                 }),
               ],
 
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySurface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.primarySurfaceBorder),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.notifications_active_outlined, size: 18, color: AppColors.primaryDark),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Exact alarms ring at each custom time. Unmarked doses trigger grouped follow-ups at +1h, +2h, +3h & 11:00 PM.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.primaryDark,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 4),
                 child: Text(
@@ -474,8 +617,11 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    schedule.timeOfDay,
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                                    DoseNotificationPlanner.formatDisplayTime(
+                                      DoseNotificationPlanner.parseTimeOfDay(schedule.timeOfDay).$1,
+                                      DoseNotificationPlanner.parseTimeOfDay(schedule.timeOfDay).$2,
+                                    ),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
                                   ),
                                 ],
                               ),
@@ -485,14 +631,36 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    item.brandName,
-                                    style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.textPrimary,
-                                      letterSpacing: -0.2,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          item.brandName,
+                                          style: const TextStyle(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.textPrimary,
+                                            letterSpacing: -0.2,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete Schedule',
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(4),
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: AppColors.textMuted,
+                                        ),
+                                        onPressed: () => _deleteSchedule(
+                                          schedule,
+                                          schedules,
+                                          takenScheduleIds,
+                                          cabinetItems,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
@@ -584,7 +752,15 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: isProcessing ? null : () => _recordDose(schedule, item),
+                            onPressed: isProcessing
+                                ? null
+                                : () => _recordDose(
+                                      schedule,
+                                      item,
+                                      schedules,
+                                      takenScheduleIds,
+                                      cabinetItems,
+                                    ),
                             icon: const Icon(Icons.check_rounded, size: 16),
                             label: const Text(
                               'Taken',
