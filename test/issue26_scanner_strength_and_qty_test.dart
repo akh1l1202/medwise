@@ -119,19 +119,57 @@ void main() {
       expect(sosExplicit.quantity, equals(3)); // Explicit 3 retained
     });
 
-    test('Offline packaging parser surfaces strength conflict explicitly without false match', () async {
-      final scanner = GeminiVisionScannerService(
+    test('Packaging scanner surfaces strength conflict explicitly without false match', () async {
+      final conflictScanner = GeminiVisionScannerService(
         _TestCatalogRepo(),
-        GeminiConfigService(),
+        GeminiConfigService(customApiKey: 'test-key'),
+        customCaller: ({
+          required String apiKey,
+          required String modelName,
+          required String prompt,
+          required List<int> imageBytes,
+          required String mimeType,
+        }) async =>
+            jsonEncode({
+          'isMedicalDocument': true,
+          'documentType': 'medicine_packaging',
+          'items': [
+            {'brandName': 'Dolo 650 Tablet', 'potency': '500mg'},
+          ],
+        }),
       );
 
-      final conflictScan = await scanner.matchPrintedPackaging('Dolo 650 Tablet\n500mg');
+      final conflictScan = await conflictScanner.scanPackagingImage(dummyPngPath);
       expect(conflictScan.bestMatch, isNull);
       expect(conflictScan.verificationWarning, contains('Strength conflict'));
 
-      final validScan = await scanner.matchPrintedPackaging('Dolo 650 Tablet\n650mg\nEXP 08/2028');
+      final validScanner = GeminiVisionScannerService(
+        _TestCatalogRepo(),
+        GeminiConfigService(customApiKey: 'test-key'),
+        customCaller: ({
+          required String apiKey,
+          required String modelName,
+          required String prompt,
+          required List<int> imageBytes,
+          required String mimeType,
+        }) async =>
+            jsonEncode({
+          'isMedicalDocument': true,
+          'documentType': 'medicine_packaging',
+          'items': [
+            {
+              'brandName': 'Dolo 650 Tablet',
+              'potency': '650mg',
+              'expiryDate': '08/2028',
+            },
+          ],
+        }),
+      );
+
+      final validScan = await validScanner.scanPackagingImage(dummyPngPath);
       expect(validScan.bestMatch, isNotNull);
       expect(validScan.bestMatch!.matchedRecord.id, equals(1));
+      expect(validScan.detectedExpiryDate, equals('08/2028'));
       expect(validScan.verificationWarning, isNull);
     });
 

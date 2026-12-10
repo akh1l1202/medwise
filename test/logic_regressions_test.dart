@@ -61,8 +61,16 @@ void main(){
     expect(result.items.first.isSelected,isFalse);
     expect(result.items.first.quantity,14);
     expect(result.items.last.quantity,3);
-    expect((await scanner.matchPrintedPackaging('Dolo 650 Tablet\n500mg')).bestMatch,isNull);
-    expect((await scanner.matchPrintedPackaging('Dolo 650 Tablet\n650mg\nEXP 04/2028')).bestMatch?.matchedRecord.id,1);
+    final conflictPkg=await scanner.parseGeminiJsonResponse(jsonEncode({'items':[
+      {'brandName':'Dolo 650 Tablet','potency':'500mg'},
+    ]}),mode:VisionScanMode.packaging);
+    expect(conflictPkg.items.first.isCatalogVerified,isFalse);
+    expect(conflictPkg.items.first.verificationWarning,contains('Strength conflict'));
+    final validPkg=await scanner.parseGeminiJsonResponse(jsonEncode({'items':[
+      {'brandName':'Dolo 650 Tablet','potency':'650mg','expiryDate':'04/2028'},
+    ]}),mode:VisionScanMode.packaging);
+    expect(validPkg.items.first.isCatalogVerified,isTrue);
+    expect(validPkg.items.first.matchedRecord.id,1);
   });
 
   group('Production SQLite schema',(){

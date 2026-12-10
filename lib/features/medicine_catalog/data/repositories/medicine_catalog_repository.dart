@@ -142,15 +142,4 @@ class MedicineCatalogRepository {
 
     return results.map((map) => MedicineRecord.fromMap(map)).toList();
   }
-
-  /// Retrieve all medicines in catalog
-  Future<List<MedicineRecord>> getAllMedicines({int limit = 100}) async {
-    final db = await _database;
-    final results = await db.query(
-      'medicines',
-      orderBy: 'brand_name ASC',
-      limit: limit,
-    );
-    return results.map((map) => MedicineRecord.fromMap(map)).toList();
-  }
 }

@@ -31,8 +31,6 @@ dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.8
-
   # State Management & Architecture
   flutter_riverpod: ^2.5.1
 
@@ -43,24 +41,18 @@ dependencies:
   path: ^1.9.0
 
   # Vision AI & Image Capture
-  google_mlkit_text_recognition: ^0.13.1
   google_generative_ai: ^0.4.7
   image_picker: ^1.1.2
 
-  # NLP & String Algorithms
+  # String Matching
   string_similarity: ^2.0.0
 
   # Notifications & Alarms
   flutter_local_notifications: 17.2.4
   timezone: ^0.9.3
 
-  # Security & Biometrics
-  local_auth: ^2.2.0
-
-  # Utilities & UI
+  # Utilities
   uuid: ^4.4.0
-  intl: ^0.19.0
-  flutter_spinkit: ^5.2.1
 
 dev_dependencies:
   flutter_test:
@@ -71,7 +63,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/
     - assets/database/
     - assets/data/
     - assets/config/

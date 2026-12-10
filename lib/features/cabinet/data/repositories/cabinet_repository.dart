@@ -69,20 +69,6 @@ class CabinetRepository {
     return results.map((map) => CabinetItem.fromMap(map)).toList();
   }
 
-  Future<List<CabinetItem>> searchCabinet(String query) async {
-    final db = await _database;
-    final pattern = '%${query.trim().toLowerCase()}%';
-    final results = await db.rawQuery('''
-      SELECT * FROM cabinet_items
-      WHERE LOWER(brand_name) LIKE ? 
-         OR LOWER(active_salt) LIKE ? 
-         OR LOWER(symptom_tags) LIKE ?
-         OR LOWER(storage_location) LIKE ?
-      ORDER BY created_at DESC
-    ''', [pattern, pattern, pattern, pattern]);
-    return results.map((map) => CabinetItem.fromMap(map)).toList();
-  }
-
   Future<void> addCabinetItem(CabinetItem item) async {
     final db = await _database;
     await db.insert(
@@ -167,16 +153,6 @@ class CabinetRepository {
       }
       await db.insert('intake_schedules', entry.toMap());
     });
-  }
-
-  Future<void> updateSchedule(IntakeSchedule schedule) async {
-    final db = await _database;
-    await db.update(
-      'intake_schedules',
-      schedule.toMap(),
-      where: 'id = ?',
-      whereArgs: [schedule.id],
-    );
   }
 
   Future<void> deleteSchedule(String id) async {

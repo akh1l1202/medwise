@@ -17,12 +17,6 @@ class AppColors {
     end: Alignment.bottomRight,
   );
 
-  static const LinearGradient accentGradient = LinearGradient(
-    colors: [Color(0xFF14B8A6), Color(0xFF0D9488)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
   // Background & Surfaces
   static const Color background = Color(0xFFF8FAFC);
   static const Color surface = Color(0xFFFFFFFF);
@@ -43,10 +37,6 @@ class AppColors {
   static const Color danger = Color(0xFFEF4444);
   static const Color dangerSurface = Color(0xFFFEF2F2);
   static const Color dangerBorder = Color(0xFFFECACA);
-
-  static const Color info = Color(0xFF3B82F6);
-  static const Color infoSurface = Color(0xFFEFF6FF);
-  static const Color infoBorder = Color(0xFFBFDBFE);
 
   // Text Hierarchy (Slate)
   static const Color textPrimary = Color(0xFF0F172A);
@@ -73,14 +63,6 @@ class AppColors {
       color: Color(0x060F172A),
       blurRadius: 10,
       offset: Offset(0, 2),
-    ),
-  ];
-
-  static const List<BoxShadow> heroShadow = [
-    BoxShadow(
-      color: Color(0x180F766E),
-      blurRadius: 20,
-      offset: Offset(0, 8),
     ),
   ];
 }

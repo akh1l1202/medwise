@@ -59,7 +59,6 @@ class DoseNotificationPlanner {
   const DoseNotificationPlanner._();
 
   static const int followUpPoolStartId = 900000;
-  static const int followUpPoolMaxCount = 100;
   static const String missedDoseTitle =
       'Did you miss your medicine or did you forget to mark it?';
 
@@ -560,10 +559,6 @@ class NotificationAlarmService {
 
   Future<void> cancelScheduleAlarm(String scheduleId) async {
     await _dispatchCancel(DoseNotificationPlanner.primaryAlarmIdForSchedule(scheduleId));
-  }
-
-  Future<void> cancelAlarm(int id) async {
-    await _dispatchCancel(id);
   }
 
   Future<void> cancelAll() async {

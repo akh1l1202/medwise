@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -190,118 +189,48 @@ Rules:
     );
   }
 
-  /// Scan a cropped medicine blister/box image using vision extraction + 246k DB verification,
-  /// with automatic offline ML Kit fallback when offline or unconfigured.
+  /// Scan a cropped medicine blister/box image using cropped vision extraction + 246k DB verification.
   Future<OcrScanResult> scanPackagingImage(String imagePath) async {
-    try {
-      final extracted = await _analyzeImage(imagePath, VisionScanMode.packaging);
-      final items = extracted.items;
+    final extracted = await _analyzeImage(imagePath, VisionScanMode.packaging);
+    final items = extracted.items;
 
-      final List<MatchCandidate> allMatches = [];
-      for (final item in items) {
-        if (item.isCatalogVerified) {
-          allMatches.add(
-            MatchCandidate(
-              rawText: item.rawLine,
-              matchedRecord: item.matchedRecord,
-              confidenceScore: item.confidenceScore,
-            ),
-          );
-        }
-        for (final alt in item.alternateMatches) {
-          if (!allMatches.any((m) => m.matchedRecord.id == alt.matchedRecord.id)) {
-            allMatches.add(alt);
-          }
+    final List<MatchCandidate> allMatches = [];
+    for (final item in items) {
+      if (item.isCatalogVerified) {
+        allMatches.add(
+          MatchCandidate(
+            rawText: item.rawLine,
+            matchedRecord: item.matchedRecord,
+            confidenceScore: item.confidenceScore,
+          ),
+        );
+      }
+      for (final alt in item.alternateMatches) {
+        if (!allMatches.any((m) => m.matchedRecord.id == alt.matchedRecord.id)) {
+          allMatches.add(alt);
         }
       }
-
-      final primary = items.isNotEmpty ? items.first : null;
-      final warning = items
-          .map((i) => i.verificationWarning)
-          .whereType<String>()
-          .firstOrNull;
-
-      return OcrScanResult(
-        rawExtractedLines: items.map((e) => e.rawLine).toList(),
-        detectedExpiryDate: primary?.expiryDate,
-        detectedBatchNumber: primary?.batchNumber,
-        detectedPackQuantity: primary?.packQuantity ?? primary?.matchedRecord.packQuantity,
-        detectedDosageInstruction: primary?.dosageInstruction,
-        bestMatch: allMatches.isNotEmpty ? allMatches.first : null,
-        allCandidates: allMatches,
-        extractedItems: items,
-        documentType: extracted.documentType,
-        rejectionReason: extracted.rejectionReason,
-        verificationWarning: warning,
-        modelUsed: extracted.modelUsed,
-      );
-    } on GeminiApiKeyMissingException {
-      return await _runOfflinePackagingFallback(imagePath);
-    } on SocketException {
-      return await _runOfflinePackagingFallback(imagePath);
-    } on GeminiVisionException {
-      if (customCaller != null) rethrow;
-      return await _runOfflinePackagingFallback(imagePath);
     }
-  }
 
-  Future<OcrScanResult> _runOfflinePackagingFallback(String imagePath) async {
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
-    try {
-      final text = await recognizer.processImage(InputImage.fromFilePath(imagePath));
-      return await matchPrintedPackaging(text.text);
-    } finally {
-      await recognizer.close();
-    }
-  }
+    final primary = items.isNotEmpty ? items.first : null;
+    final warning = items
+        .map((i) => i.verificationWarning)
+        .whereType<String>()
+        .firstOrNull;
 
-  Future<OcrScanResult> matchPrintedPackaging(String text) async {
-    final lines = text.split('\n').map((l)=>l.trim()).where((l)=>l.isNotEmpty).toList();
-    final unit = RegExp(r'\d+(?:\.\d+)?\s*(?:mcg|mg|g|iu|%)(?:\s*/\s*(?:\d+(?:\.\d+)?)?\s*ml)?',caseSensitive:false);
-    String strength(String value) => unit.allMatches(value).map((m)=>m[0]!.replaceAll(RegExp(r'\s+'),'').toLowerCase()).join('+');
-    final seenStrengths = <String>{for(final line in lines) if(unit.hasMatch(line)) strength(line)};
-    final candidates = <int, MatchCandidate>{};
-    String? offlineConflict;
-    for (final line in lines.take(40)) {
-      if (RegExp(r'\b(exp|mfg|batch|lic|mrp|store|marketed|manufactured)\b', caseSensitive: false)
-          .hasMatch(line)) {
-        continue;
-      }
-      final words = RegExp(r'[a-z][a-z0-9-]{2,}', caseSensitive: false)
-          .allMatches(line)
-          .map((m) => m[0]!);
-      if (words.isEmpty) continue;
-      final pool = await _catalogRepository.searchMedicines(words.first, limit: 20);
-      for (final med in pool) {
-        final dose = strength(med.strength);
-        final a = _normalize(line), b = _normalize(med.brandName);
-        final score = a.similarityTo(b);
-        if (seenStrengths.isNotEmpty && (seenStrengths.length != 1 || seenStrengths.single != dose)) {
-          if (score >= 0.65 && dose.isNotEmpty) {
-            offlineConflict ??=
-                'Strength conflict: pack reads "${seenStrengths.join(' / ')}", while catalog lists ${med.brandName} (${med.strength}).';
-          }
-          continue;
-        }
-        if (score < 0.55 || (candidates[med.id]?.confidenceScore ?? 0) >= score) continue;
-        candidates[med.id] = MatchCandidate(rawText: line, matchedRecord: med, confidenceScore: score);
-      }
-    }
-    final ranked = candidates.values.toList()
-      ..sort((a, b) => b.confidenceScore.compareTo(a.confidenceScore));
-    final expiry = RegExp(r'\bexp(?:iry)?[.:\s-]*(\d{1,2}[/\-]\d{2,4})\b', caseSensitive: false)
-        .firstMatch(text);
-    final batch =
-        RegExp(r'\bbatch(?:\s*no)?[.:\s-]+([a-z0-9-]+)', caseSensitive: false).firstMatch(text);
-    final packs = RegExp(r'\b(\d+)\s*(?:tablets|capsules)\b', caseSensitive: false).firstMatch(text);
     return OcrScanResult(
-      rawExtractedLines: lines,
-      bestMatch: ranked.firstOrNull,
-      allCandidates: ranked.take(5).toList(),
-      detectedPackQuantity: int.tryParse(packs?[1] ?? ''),
-      detectedExpiryDate: _normalizeExpiry(expiry?[1]),
-      detectedBatchNumber: batch?[1],
-      verificationWarning: ranked.isEmpty ? offlineConflict : null,
+      rawExtractedLines: items.map((e) => e.rawLine).toList(),
+      detectedExpiryDate: primary?.expiryDate,
+      detectedBatchNumber: primary?.batchNumber,
+      detectedPackQuantity: primary?.packQuantity ?? primary?.matchedRecord.packQuantity,
+      detectedDosageInstruction: primary?.dosageInstruction,
+      bestMatch: allMatches.isNotEmpty ? allMatches.first : null,
+      allCandidates: allMatches,
+      extractedItems: items,
+      documentType: extracted.documentType,
+      rejectionReason: extracted.rejectionReason,
+      verificationWarning: warning,
+      modelUsed: extracted.modelUsed,
     );
   }
 

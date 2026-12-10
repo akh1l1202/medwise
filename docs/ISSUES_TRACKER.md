@@ -37,6 +37,7 @@
 | **25** | Separate expiry lots on top-up & surface DB write/checkout errors cleanly without clearing cart | 🟢 **Completed** | State / Error Handling |
 | **26** | Surface scanner strength conflicts explicitly, fix `101`/`SOS` Rx quantities, & restore modal compact size/copy | 🟢 **Completed** | Scanner & Ingestion |
 | **27** | Implement notification `Mark Taken`/`Snooze 15m` actions, midnight sync, permission surfacing & antibiotic stop | 🟢 **Completed** | Alarms & Notifications |
+| **28** | Remove `google_mlkit_text_recognition` offline OCR fallback, unused packages, dead assets/scripts & unused code | 🟢 **Completed** | Cleanup / Dead Code |
 
 ---
 
@@ -508,6 +509,17 @@
   2. Implemented `handleAction` (`MARK_TAKEN` & `SNOOZE_15`), `launchAction`, serialized `syncRepository`, orphaned pending-alarm reconciliation, finite antibiotic per-day alarms ending on `courseTotalDays`, multi-day/recurring follow-up groups, and permission-failure `StateError` detection in [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart).
   3. Wired action handlers and startup sync into [`main.dart`](../lib/main.dart), added midnight `Timer` + lifecycle resume invalidation (`cabinetDateProvider`) in [`cabinet_controller.dart`](../lib/features/cabinet/presentation/controllers/cabinet_controller.dart) and [`app.dart`](../lib/app.dart), synced deleted items safely in `CabinetNotifier.deleteItem`, and updated [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) to surface permission/sync errors rather than showing false success.
   4. Added comprehensive tests in [`test/issue27_notification_actions_and_sync_test.dart`](../test/issue27_notification_actions_and_sync_test.dart) and [`test/logic_regressions_test.dart`](../test/logic_regressions_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and full `flutter test` (**all 81 tests passed**).
+
+### Issue 28: Remove ML Kit OCR Fallback, Unused Packages, Dead Assets & Obsolete Code
+* **Status:** 🟢 **Completed**
+* **Root Causes:**
+  1. [`gemini_vision_scanner_service.dart`](../lib/features/ocr_ingestion/domain/services/gemini_vision_scanner_service.dart) retained `google_mlkit_text_recognition`, `_runOfflinePackagingFallback`, and `matchPrintedPackaging`, even though photo scanning now uses cropped images processed by Vision extraction paired with local 246k catalog verification.
+  2. [`pubspec.yaml`](../pubspec.yaml) and [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml) still carried unused dependencies (`local_auth`, `flutter_spinkit`, `cupertino_icons`, `intl`), the unused `assets/images/` asset bundle entry, and the dead `USE_BIOMETRIC` permission, alongside unreferenced methods/constants and obsolete [`tool/seed_database.dart`](../tool/seed_database.dart).
+* **Changes Made:**
+  1. Removed `google_mlkit_text_recognition`, `_runOfflinePackagingFallback`, and `matchPrintedPackaging` from [`gemini_vision_scanner_service.dart`](../lib/features/ocr_ingestion/domain/services/gemini_vision_scanner_service.dart); updated [`test/issue26_scanner_strength_and_qty_test.dart`](../test/issue26_scanner_strength_and_qty_test.dart) and [`test/logic_regressions_test.dart`](../test/logic_regressions_test.dart) to test `scanPackagingImage` and `parseGeminiJsonResponse(..., mode: VisionScanMode.packaging)` directly.
+  2. Removed `google_mlkit_text_recognition`, `local_auth`, `flutter_spinkit`, `cupertino_icons`, `intl`, and `- assets/images/` from [`pubspec.yaml`](../pubspec.yaml), and removed `<uses-permission android:name="android.permission.USE_BIOMETRIC"/>` from [`AndroidManifest.xml`](../android/app/src/main/AndroidManifest.xml) (refreshed via `flutter pub get`).
+  3. Removed dead constants/helpers/methods across [`app_constants.dart`](../lib/core/constants/app_constants.dart), [`app_colors.dart`](../lib/core/constants/app_colors.dart), [`formatters.dart`](../lib/core/utils/formatters.dart), [`cabinet_repository.dart`](../lib/features/cabinet/data/repositories/cabinet_repository.dart), [`medicine_catalog_repository.dart`](../lib/features/medicine_catalog/data/repositories/medicine_catalog_repository.dart), and [`notification_alarm_service.dart`](../lib/features/notifications/services/notification_alarm_service.dart), and deleted obsolete [`tool/seed_database.dart`](../tool/seed_database.dart).
 * **Verification:** `flutter analyze` (`No issues found!`) and full `flutter test` (**all 81 tests passed**).
 
 ---
