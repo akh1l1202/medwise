@@ -21,6 +21,13 @@ class IntakeSchedule {
     this.courseCurrentDay,
   });
 
+  String get formattedDoseAmount {
+    if (doseAmount.truncateToDouble() == doseAmount) {
+      return doseAmount.toInt().toString();
+    }
+    return doseAmount.toString();
+  }
+
   String get antibioticProgressLabel {
     if (!isAntibiotic || courseTotalDays == null || courseCurrentDay == null) {
       return '';

@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../cabinet/data/models/cabinet_item.dart';
+import '../../../cabinet/data/models/dose_log.dart';
 import '../../../cabinet/data/models/intake_schedule.dart';
 import '../../../cabinet/presentation/controllers/cabinet_controller.dart';
 import '../../../cabinet/data/repositories/cabinet_repository.dart';
+import '../../../profiles/presentation/controllers/profile_controller.dart';
 
 class AdherenceScreen extends ConsumerStatefulWidget {
   const AdherenceScreen({super.key});
@@ -15,21 +18,48 @@ class AdherenceScreen extends ConsumerStatefulWidget {
 }
 
 class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
-  Future<void> _recordDose(IntakeSchedule schedule, CabinetItem item) async {
-    final result = await ref.read(cabinetNotifierProvider.notifier).recordDoseTaken(
-      schedule: schedule,
-      item: item,
-    );
+  final Set<String> _processingScheduleIds = {};
 
-    if (mounted && result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Marked taken! Remaining: ${result.remainingQuantity.toStringAsFixed(0)} tabs.${result.isLowStock ? ' ⚠️ Low stock refill alert!' : ''}',
-          ),
-          backgroundColor: result.isLowStock ? AppColors.warning : AppColors.safe,
-        ),
+  Future<void> _recordDose(IntakeSchedule schedule, CabinetItem item) async {
+    if (_processingScheduleIds.contains(schedule.id)) return;
+    setState(() => _processingScheduleIds.add(schedule.id));
+
+    try {
+      final result = await ref.read(cabinetNotifierProvider.notifier).recordDoseTaken(
+        schedule: schedule,
+        item: item,
       );
+
+      if (mounted && result != null) {
+        if (result.wasBlocked) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                result.blockReason ?? 'Prescribed daily dose limit already reached today.',
+              ),
+              backgroundColor: AppColors.warning,
+            ),
+          );
+        } else {
+          final remainingText = Formatters.formatStripBreakdown(
+            totalQuantity: result.remainingQuantity,
+            packQuantity: item.packQuantity,
+            dosageForm: item.form,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Marked taken! Remaining: $remainingText.${result.isLowStock ? ' ⚠️ Low stock refill alert!' : ''}',
+              ),
+              backgroundColor: result.isLowStock ? AppColors.warning : AppColors.safe,
+            ),
+          );
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _processingScheduleIds.remove(schedule.id));
+      }
     }
   }
 
@@ -62,14 +92,36 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                   children: [
                     DropdownButtonFormField<String>(
                       initialValue: selectedCabinetId,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Medicine'),
                       items: cabinetItems.map((item) {
                         return DropdownMenuItem(
                           value: item.id,
-                          child: Text(item.brandName, style: const TextStyle(fontSize: 13)),
+                          child: Text(
+                            item.brandName,
+                            style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
                         );
                       }).toList(),
                       onChanged: (val) => setDialogState(() => selectedCabinetId = val!),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<double>(
+                      initialValue: doseAmount,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Prescribed Dose per Intake'),
+                      items: const [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0].map((amt) {
+                        final label = amt.truncateToDouble() == amt
+                            ? amt.toInt().toString()
+                            : amt.toString();
+                        return DropdownMenuItem(
+                          value: amt,
+                          child: Text('$label ${amt == 1.0 ? 'unit' : 'units'}'),
+                        );
+                      }).toList(),
+                      onChanged: (val) => setDialogState(() => doseAmount = val ?? 1.0),
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
@@ -91,12 +143,25 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                     ),
                     const SizedBox(height: 12),
                     CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
                       title: const Text('Is Antibiotic Course?'),
                       subtitle: const Text('Enables adherence day counter'),
                       value: isAntibiotic,
                       activeColor: AppColors.primary,
                       onChanged: (val) => setDialogState(() => isAntibiotic = val ?? false),
                     ),
+                    if (isAntibiotic) ...[
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<int>(
+                        initialValue: courseTotalDays,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Course Duration'),
+                        items: const [3, 5, 7, 10, 14].map((d) {
+                          return DropdownMenuItem(value: d, child: Text('$d Days'));
+                        }).toList(),
+                        onChanged: (val) => setDialogState(() => courseTotalDays = val ?? 5),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -109,10 +174,12 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                   child: const Text('Save Schedule'),
                   onPressed: () async {
                     const uuid = Uuid();
+                    final activeProfileId =
+                        ref.read(selectedProfileIdProvider) ?? 'profile-primary-self';
                     final newSched = IntakeSchedule(
                       id: uuid.v4(),
                       cabinetItemId: selectedCabinetId,
-                      profileId: 'profile-primary-self',
+                      profileId: activeProfileId,
                       timeOfDay: timeOfDay,
                       mealRelation: mealRelation,
                       doseAmount: doseAmount,
@@ -122,6 +189,7 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                     );
                     await ref.read(cabinetRepositoryProvider).addSchedule(newSched);
                     ref.invalidate(cabinetSchedulesProvider);
+                    ref.invalidate(todayDoseLogsProvider);
                     if (context.mounted) Navigator.pop(context);
                   },
                 ),
@@ -137,6 +205,8 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
   Widget build(BuildContext context) {
     final schedulesAsync = ref.watch(cabinetSchedulesProvider);
     final cabinetAsync = ref.watch(cabinetNotifierProvider);
+    final todayLogs = ref.watch(todayDoseLogsProvider).valueOrNull ?? const <DoseLog>[];
+    final takenScheduleIds = {for (final log in todayLogs) log.scheduleId};
     final cabinetItems = cabinetAsync.valueOrNull ?? [];
 
     return Scaffold(
@@ -263,9 +333,15 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                           children: [
                             const Icon(Icons.shield_outlined, color: AppColors.primary, size: 22),
                             const SizedBox(width: 8),
-                            Text(
-                              'ANTIBIOTIC REGIMEN: ${sched.antibioticProgressLabel.toUpperCase()}',
-                              style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primaryDark, fontSize: 12),
+                            Expanded(
+                              child: Text(
+                                'ANTIBIOTIC REGIMEN: ${sched.antibioticProgressLabel.toUpperCase()}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryDark,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -292,7 +368,58 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.2),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Daily Dose Cap & Adherence',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${schedules.where((s) => takenScheduleIds.contains(s.id)).length} / ${schedules.length} taken',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: schedules.isEmpty
+                            ? 0
+                            : schedules.where((s) => takenScheduleIds.contains(s.id)).length /
+                                schedules.length,
+                        minHeight: 6,
+                        backgroundColor: AppColors.surfaceVariant,
+                        color: AppColors.safe,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
               ...schedules.map((schedule) {
                 final item = cabinetItems.firstWhere(
@@ -309,93 +436,161 @@ class _AdherenceScreenState extends ConsumerState<AdherenceScreen> {
                     createdAt: DateTime.now(),
                   ),
                 );
+                final isTakenToday = takenScheduleIds.contains(schedule.id);
+                final isOutOfStock = item.quantityRemaining <= 0;
+                final isProcessing = _processingScheduleIds.contains(schedule.id);
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(
+                      color: isTakenToday ? AppColors.safeBorder : AppColors.border,
+                    ),
                     boxShadow: AppColors.cardShadow,
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceVariant,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.alarm_rounded, color: AppColors.primary, size: 20),
-                              const SizedBox(height: 3),
-                              Text(
-                                schedule.timeOfDay,
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: isTakenToday ? AppColors.safeSurface : AppColors.surfaceVariant,
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.brandName,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.textPrimary,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${schedule.doseAmount.toStringAsFixed(0)} tab • ${schedule.mealRelation.replaceAll('_', ' ')}',
-                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: item.isLowStock ? AppColors.danger : AppColors.safe,
-                                      shape: BoxShape.circle,
-                                    ),
+                                  Icon(
+                                    isTakenToday ? Icons.check_circle_rounded : Icons.alarm_rounded,
+                                    color: isTakenToday ? AppColors.safe : AppColors.primary,
+                                    size: 20,
                                   ),
-                                  const SizedBox(width: 4),
+                                  const SizedBox(height: 3),
                                   Text(
-                                    '${item.quantityRemaining.toStringAsFixed(0)} left in cabinet',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: item.isLowStock ? AppColors.danger : AppColors.textSecondary,
-                                    ),
+                                    schedule.timeOfDay,
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.brandName,
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.textPrimary,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${schedule.formattedDoseAmount} unit • ${schedule.mealRelation.replaceAll('_', ' ')}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.textSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: isTakenToday
+                                              ? AppColors.safe
+                                              : (item.isLowStock ? AppColors.danger : AppColors.safe),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          isTakenToday
+                                              ? 'Taken today • ${item.quantityRemaining.toStringAsFixed(0)} left in cabinet'
+                                              : '${item.quantityRemaining.toStringAsFixed(0)} left in cabinet',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: isTakenToday
+                                                ? AppColors.safe
+                                                : (item.isLowStock ? AppColors.danger : AppColors.textSecondary),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            backgroundColor: AppColors.primary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        const SizedBox(height: 10),
+                        if (isTakenToday)
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              foregroundColor: AppColors.safe,
+                              disabledForegroundColor: AppColors.safe,
+                              side: const BorderSide(color: AppColors.safeBorder),
+                              backgroundColor: AppColors.safeSurface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: null,
+                            icon: const Icon(Icons.verified_rounded, size: 16),
+                            label: const Text(
+                              'Taken Today',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                          )
+                        else if (isOutOfStock)
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              foregroundColor: AppColors.danger,
+                              disabledForegroundColor: AppColors.danger,
+                              side: const BorderSide(color: AppColors.dangerBorder),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: null,
+                            child: const Text(
+                              'Out of Stock',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                            ),
+                          )
+                        else
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              backgroundColor: AppColors.primary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: isProcessing ? null : () => _recordDose(schedule, item),
+                            icon: const Icon(Icons.check_rounded, size: 16),
+                            label: const Text(
+                              'Taken',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                             ),
                           ),
-                          onPressed: () => _recordDose(schedule, item),
-                          icon: const Icon(Icons.check_rounded, size: 16),
-                          label: const Text('Taken', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                        ),
                       ],
                     ),
                   ),

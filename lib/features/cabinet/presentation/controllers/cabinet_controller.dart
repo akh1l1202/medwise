@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:medwise/core/utils/formatters.dart';
 import 'package:medwise/features/cabinet/data/models/cabinet_item.dart';
+import 'package:medwise/features/cabinet/data/models/dose_log.dart';
 import 'package:medwise/features/cabinet/data/models/intake_schedule.dart';
 import 'package:medwise/features/cabinet/data/repositories/cabinet_repository.dart';
 import 'package:medwise/features/cabinet/domain/services/dose_depletion_service.dart';
@@ -14,6 +15,13 @@ final cabinetSchedulesProvider = FutureProvider<List<IntakeSchedule>>((ref) asyn
   final repository = ref.watch(cabinetRepositoryProvider);
   final activeProfile = ref.watch(selectedProfileIdProvider);
   return await repository.getSchedules(profileId: activeProfile);
+});
+
+final todayDoseLogsProvider = FutureProvider<List<DoseLog>>((ref) async {
+  final repository = ref.watch(cabinetRepositoryProvider);
+  final activeProfile = ref.watch(selectedProfileIdProvider);
+  final todayKey = DoseLog.formatDateKey(DateTime.now());
+  return await repository.getDoseLogsForDate(todayKey, profileId: activeProfile);
 });
 
 class CabinetNotifier extends AsyncNotifier<List<CabinetItem>> {
@@ -102,6 +110,7 @@ class CabinetNotifier extends AsyncNotifier<List<CabinetItem>> {
     );
     await refresh();
     ref.invalidate(cabinetSchedulesProvider);
+    ref.invalidate(todayDoseLogsProvider);
     return result;
   }
 }

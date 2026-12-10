@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:medwise/core/database/cabinet_db_helper.dart';
 import 'package:medwise/features/cabinet/data/models/cabinet_item.dart';
+import 'package:medwise/features/cabinet/data/models/dose_log.dart';
 import 'package:medwise/features/cabinet/data/models/intake_schedule.dart';
 
 final cabinetRepositoryProvider = Provider<CabinetRepository>((ref) {
@@ -184,5 +185,61 @@ class CabinetRepository {
     if (currentDay < totalDays) {
       await updateSchedule(schedule.copyWith(courseCurrentDay: currentDay + 1));
     }
+  }
+
+  // --- Daily Dose Logs CRUD (Daily Cap Enforcement) ---
+
+  Future<List<DoseLog>> getDoseLogsForDate(String doseDate, {String? profileId}) async {
+    final db = await _dbHelper.database;
+    final List<Map<String, dynamic>> results;
+    if (profileId != null && profileId.isNotEmpty) {
+      results = await db.query(
+        'dose_logs',
+        where: 'dose_date = ? AND profile_id = ?',
+        whereArgs: [doseDate, profileId],
+        orderBy: 'taken_at DESC',
+      );
+    } else {
+      results = await db.query(
+        'dose_logs',
+        where: 'dose_date = ?',
+        whereArgs: [doseDate],
+        orderBy: 'taken_at DESC',
+      );
+    }
+    return results.map((map) => DoseLog.fromMap(map)).toList();
+  }
+
+  Future<bool> hasTakenScheduleOnDate(String scheduleId, String doseDate) async {
+    final db = await _dbHelper.database;
+    final results = await db.query(
+      'dose_logs',
+      columns: ['id'],
+      where: 'schedule_id = ? AND dose_date = ?',
+      whereArgs: [scheduleId, doseDate],
+      limit: 1,
+    );
+    return results.isNotEmpty;
+  }
+
+  Future<bool> hasTakenItemOnDate(String cabinetItemId, String doseDate) async {
+    final db = await _dbHelper.database;
+    final results = await db.query(
+      'dose_logs',
+      columns: ['id'],
+      where: 'cabinet_item_id = ? AND dose_date = ?',
+      whereArgs: [cabinetItemId, doseDate],
+      limit: 1,
+    );
+    return results.isNotEmpty;
+  }
+
+  Future<void> recordDoseLog(DoseLog log) async {
+    final db = await _dbHelper.database;
+    await db.insert(
+      'dose_logs',
+      log.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.abort,
+    );
   }
 }

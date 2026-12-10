@@ -27,7 +27,7 @@
 | **15** | Fix pixel overflows & clipped text on Cabinet Overview, Add to Cabinet (16px right overflow), and Strip & Box Scanner | 🟢 **Completed** | Responsive UI / Overflow Fixes |
 | **16** | Prescription sync optional expiry (keep unmarked if skipped), `N tabs × M strips` display, and SOS 1-strip default | 🟢 **Completed** | Prescription Sync / Domain Logic |
 | **17** | Detect already-present cabinet medicines while adding ("Already Present in your Cabinet: XXX") & allow top-up quantity update | 🟢 **Completed** | Cabinet UX / Duplicate Prevention |
-| **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟡 **Pending** | Clinical Safety / Adherence |
+| **18** | Enforce prescribed daily dose caps on Dose Adherence (prevent taking an entire strip at once) | 🟢 **Completed** | Clinical Safety / Adherence |
 | **19** | Custom dose time picker (`showTimePicker`), true exact-alarm verification, and grouped missed-dose follow-ups (+1h, +2h, +3h, 11 PM) | 🟡 **Pending** | Notifications / Alarms & UX |
 
 ---
@@ -384,10 +384,16 @@
 * **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 45 tests passed**).
 
 ### Issue 18: Enforce Prescribed Daily Dose Limits on Dose Adherence
-* **Status:** 🟡 **Pending**
-* **Scope:**
-  - Prevent users from tapping **"Taken"** repeatedly in a single sitting to consume an entire strip.
-  - Persist daily intake completion logs (`dose_logs` table in `medwise_user.db` tracking date & completed doses per schedule) and enforce daily caps according to the prescribed schedule (e.g., once a scheduled slot is taken for today, show `"Taken Today ✓"` and block exceeding the prescribed dose).
+* **Status:** 🟢 **Completed**
+* **Root Cause:**
+  - `AdherenceScreen`'s **Taken** button and `DoseDepletionService.markDoseTaken` decremented `cabinet_items.quantity_remaining` with zero intake logging, allowing repeated taps in one sitting to consume an entire strip (and repeatedly advance antibiotic course days).
+* **Changes Made:**
+  1. Upgraded `medwise_user.db` to v4 in [`cabinet_db_helper.dart`](../lib/core/database/cabinet_db_helper.dart) adding a persistent `dose_logs` table with a `UNIQUE(schedule_id, dose_date)` constraint (created in both `_onCreate` and `_onUpgrade`).
+  2. Added [`DoseLog`](../lib/features/cabinet/data/models/dose_log.dart) model and repository query/insert helpers in [`cabinet_repository.dart`](../lib/features/cabinet/data/repositories/cabinet_repository.dart).
+  3. Updated [`DoseDepletionService`](../lib/features/cabinet/domain/services/dose_depletion_service.dart) to verify `hasTakenScheduleOnDate` and stock availability before deducting, guard against same-day multi-advance of antibiotic days, and return structured block feedback when a limit is reached.
+  4. Added `todayDoseLogsProvider` in [`cabinet_controller.dart`](../lib/features/cabinet/presentation/controllers/cabinet_controller.dart) and updated [`adherence_screen.dart`](../lib/features/notifications/presentation/screens/adherence_screen.dart) with daily adherence progress, a prescribed-dose-per-intake selector in the add dialog, antibiotic course duration selector, double-tap locks, disabled **`Taken Today`** / **`Out of Stock`** buttons, and compact `360px`-safe cards.
+  5. Added unit, SQLite constraint, and widget tests in [`test/issue18_dose_adherence_cap_test.dart`](../test/issue18_dose_adherence_cap_test.dart).
+* **Verification:** `flutter analyze` (`No issues found!`) and `flutter test` (**all 50 tests passed**).
 
 ### Issue 19: Custom Time Picker, Exact Alarm Behavior, & Grouped Escalating Missed-Dose Follow-Ups
 * **Status:** 🟡 **Pending**

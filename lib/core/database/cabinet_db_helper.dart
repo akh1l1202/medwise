@@ -28,7 +28,7 @@ class CabinetDbHelper {
 
     return await openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onConfigure: _onConfigure,
@@ -51,6 +51,9 @@ class CabinetDbHelper {
           'ALTER TABLE cabinet_items ADD COLUMN pack_quantity INTEGER DEFAULT 10;',
         );
       }
+    }
+    if (oldVersion < 4) {
+      await _createDoseLogsTable(db);
     }
   }
 
@@ -100,6 +103,8 @@ class CabinetDbHelper {
       );
     ''');
 
+    await _createDoseLogsTable(db);
+
     // Create default Primary Profile: "Self"
     await db.insert('family_profiles', {
       'id': 'profile-primary-self',
@@ -108,6 +113,22 @@ class CabinetDbHelper {
       'allergies': '[]',
       'is_primary': 1,
     });
+  }
+
+  Future<void> _createDoseLogsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS dose_logs (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL,
+        cabinet_item_id TEXT NOT NULL,
+        profile_id TEXT NOT NULL,
+        dose_date TEXT NOT NULL,
+        doses_taken REAL NOT NULL,
+        taken_at TEXT NOT NULL,
+        UNIQUE(schedule_id, dose_date),
+        FOREIGN KEY(schedule_id) REFERENCES intake_schedules(id) ON DELETE CASCADE
+      );
+    ''');
   }
 
   Future<void> close() async {
